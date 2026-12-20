@@ -1,6 +1,6 @@
 # 00 · The plan: building an agentic data platform from your food and ride receipts
 
-> **Status:** planning. Nothing gets built until we agree on three things: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions-draft)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support)). Decisions marked 🟡 are open ([section 14](#14-open-decisions)). The milestones in [section 15](#15-milestones-provisional) are provisional until then.
+> **Status:** planning agreed on 2026-12-20, except the reporting currency (D8). We agreed on three things before building: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions-draft)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support)). Decisions are in [section 14](#14-decisions) and milestones in [section 15](#15-milestones).
 > **Audience:** beginners, and anyone who has never owned a data platform from end to end.
 > **Time budget:** 8 to 12 hours to a working platform, then careful extensions.
 
@@ -470,50 +470,55 @@ Open points: 🟡 *Decision D15*
 - Registry as an explicit dict (simplest, recommended) or auto-discovered via Python entry points (more "plugin-like", more magic).
 - Where the ledger lives: a `_ops.runs` table next to the data in each destination (recommended), or one central place.
 
-## 14. Open decisions
+## 14. Decisions
 
-| # | Decision | Options | Recommendation |
+All agreed on 2026-12-20 unless marked. Each one becomes an ADR in `docs/decisions/<domain>/` during P0.
+
+| # | Decision | Agreed | ADR domain |
 | --- | --- | --- | --- |
-| D1 | How to log in to inboxes (all Gmail) | IMAP + app password · Gmail API + OAuth | IMAP + app passwords now, keep login swappable |
-| D2 | Where receipts get parsed | Python parsers after extract · SQL/regex in dbt · LLM extraction | Python parsers with tests. LLM extraction as a later "agentic" experiment |
-| D3 | How much location detail to keep | City only · neighbourhood · full addresses hashed | City only in marts |
-| D4 | Dev target | Local DuckDB file · MotherDuck dev database | Local file, MotherDuck for prod |
-| D5 | dbt flavour | dbt-core + dbt-duckdb · dbt v2 / Fusion | dbt-core + dbt-duckdb |
-| D6 | Scheduling on free tiers | GitHub Actions cron · Flights scheduling (card on file) · manual | GitHub Actions cron, Flights demoed on demand |
-| D7 | Public sample data | ✅ Decided: later (C21), once we understand the real data's quirks. Until then CI uses redacted fixtures and dbt unit tests | — |
-| D8 | Reporting currency and FX source (receipts are mostly NGN, some Uber in GBP, MXN, CAD) | Report in NGN · in USD or GBP · keep original only. FX from a free API that covers NGN (to verify: fawazahmed0 currency-api, open.er-api.com) or a hand-loaded dbt seed | Keep the original amount on every row, add one reporting currency in `intermediate`, rates in a dated `fx_rates` table. Pick NGN or GBP based on the story the Wrapped tells |
-| D9 | Ship the agent setup in the repo | Commit `.mcp.json`, plugin list, `CLAUDE.md` · leave it to each reader | Commit it, no secrets, versions pinned |
-| D10 | Capabilities | ✅ Decided: C1 to C15 must; C16, C20 (evals), C17, C18, C19, C21 later | — |
-| D11 | Conventions | Accept section 13 as is, or change parts | Accept, then record it as the first ADR |
-| D12 | Semantic layer | dbt MetricFlow · MotherDuck Guides · Boring Semantic Layer · Cube/Rill/Malloy/Wren · none yet | MetricFlow + Guides, Boring Semantic Layer as phase 2 |
-| D13 | Agent evals | Write Q&A evals early · add later · skip | Early, about 10 questions, checked by hand |
-| D14 | Inbox connector | Use dlt's inbox source as is · start from its copied code and fix it · write our own from scratch · switch to the Gmail API | Start from the copied code and fix it (HTML bodies, cross-inbox keys, Gmail search, All Mail) |
-| D15 | Pipeline factory and CLI | Typer or argparse · registry as dict or entry points · ledger per destination or central | Typer, explicit dict, `_ops.runs` in each destination |
-| D16 | ADR numbering | Global numbers across domain folders · per-folder numbers | Global, with an index README |
+| D1 | Inbox login | IMAP + Gmail app passwords, login code kept swappable for OAuth later | ingestion |
+| D2 | Where parsing happens | Python parsers right after extract, tested on fixtures. LLM extraction is a later experiment (C18) | ingestion |
+| D3 | Location detail | City only in marts | access |
+| D4 | Dev target | Local DuckDB files (`raw.duckdb`, `analytics.duckdb`), MotherDuck for prod | platform |
+| D5 | dbt flavour | dbt-core + dbt-duckdb | modelling |
+| D6 | Scheduling | GitHub Actions cron; a Flight run on demand as the MotherDuck demo | orchestration |
+| D7 | Public sample data | Later (C21). CI uses redacted fixtures and dbt unit tests | platform |
+| D8 | Currencies | Keep the original amount on every row, convert once in `intermediate` at the order-day rate, rates in a dated `fx_rates` table. 🟡 **Still open:** NGN or GBP as the reporting currency, and which free FX source covers NGN | modelling |
+| D9 | Agent setup in the repo | Commit `.mcp.json`, plugin list and `CLAUDE.md`, versions pinned, no secrets | agents |
+| D10 | Capabilities | C1 to C15 must; C16 to C21 later | platform |
+| D11 | Conventions | Section 13 as written | platform |
+| D12 | Semantic layer | dbt MetricFlow + MotherDuck Guides when we reach C16; Boring Semantic Layer as a phase 2 option | modelling |
+| D13 | Agent evals | About 10 hand-checked questions, written once metrics exist (C20 follows C16) | agents |
+| D14 | Inbox connector | Start from `dlt init inbox` and fix it: HTML bodies, `(inbox_id, message_id)` keys, Gmail search, All Mail, fewer headers | ingestion |
+| D15 | Pipeline factory and CLI | Typer CLI, explicit dict registry, `_ops.runs` ledger in each destination | ingestion |
+| D16 | ADR numbering | Global numbers across domain folders, with an index README | platform |
 
-## 15. Milestones (provisional)
+## 15. Milestones
 
-These fit the 8 to 12 hour budget, but they will be reshaped once the capabilities list is agreed.
-
-Each milestone ends with something you can show, and a teaching note in `docs/`.
+Each milestone ends with something you can show, a teaching note in `docs/`, and its ADRs updated. Capabilities delivered are in brackets.
 
 | # | Milestone | Done when | Est. |
 | --- | --- | --- | --- |
-| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D16 answered | outside the build budget |
-| M0 | **Foundations**: repo, uv, Makefile, Docker, MotherDuck account, two service accounts, secrets set up | `make check` passes, `.gitignore` blocks secrets | 1h |
-| M1 | **Ingest**: dlt inbox pipeline over all inboxes, incremental, to local DuckDB | `raw.inbox_emails` has every Uber and Glovo email, second run loads only new ones | 1.5–2h |
-| M2 | **Parse**: Uber (rides + Eats) and Glovo parsers with fixture tests | `raw.parsed_receipts` covers 95%+ of emails, failures listed in a table | 2–2.5h |
-| M3 | **Model**: staging, intermediate, marts, tests, docs | `dbt build` green, `mart_wrapped_<year>` has real numbers | 2h |
-| M4 | **Prod + RBAC**: point dlt and dbt at MotherDuck, roles and shares as SQL | `svc_reader` can query marts and is refused on `raw` | 1h |
-| M5 | **Dive as code**: Blueprints setup, first Dive, PR preview, merge to prod | A PR shows a preview link, merging updates the public Dive | 1.5h |
-| M6 | **Agentic access + schedule**: MCP with reader token, GitHub Actions cron, a Flight run on demand | An agent answers "what was my top restaurant in 2026?" from marts only | 1h |
-| | | **Total** | **~10–11h** |
+| P0 | **Finish planning**: write ADRs for D1 to D16, `CLAUDE.md` and `AGENTS.md`, our dlt skill (first draft), pin dbt and MotherDuck plugin versions, `.mcp.json` | Every decision has an accepted ADR | outside the build budget |
+| M0 | **Foundations**: uv project, ruff, pytest, Makefile, Dockerfile, CI skeleton (lint + tests), `.env.example`, MotherDuck account and 2 service accounts, Gmail app passwords | `make check` passes locally and in CI, `.gitignore` blocks secrets [C14] | 1h |
+| M1 | **Pipeline framework + inbox source**: registry, named destinations, factory with derived pipeline names, Typer CLI, run ledger; inbox source reworked per D14, one instance per inbox, incremental + `--since` backfill | `dp run inbox --instance all --dest raw_dev` loads every Uber and Glovo email; a second run loads only new ones; `dp runs` shows both [C1, C2, C13] | 2.5h |
+| M2 | **Parsers + FX**: pure parser per template, fixtures, `parsed_receipts` transformer, parser failure table, sender-to-parser routing; `fx_rates` loaded | 95%+ of emails parse, failures listed, adding a sender is one module + one line [C6, C15] | 2h |
+| M3 | **Model**: dbt staging, intermediate (dedupe, FX), marts, tests, unit tests in CI, source freshness, docs | `dbt build` green on dev, `mart_wrapped_<year>` has real numbers, rebuilding from raw needs no re-ingest [C3, C5, C6] | 2h |
+| M4 | **Prod + access**: `raw` and `analytics` on MotherDuck owned by `svc_pipeline`; restricted share of `marts.*` granted to `svc_reader`; SQL in `warehouse/` | Same commands with `--dest raw_prod` / `--target prod`; `svc_reader` reads marts and can't see `raw` [C4, C7, C8] | 1h |
+| M5 | **Dive as code**: Blueprints layout, first Dive, PR preview, merge to prod | A PR shows a preview link, merging updates the Dive [C9] | 1.5h |
+| M6 | **Agents + schedule**: MCP with the reader token, GitHub Actions cron running `dp run` + `dbt build` against prod, one Flight run on demand | An agent answers "what was my top restaurant in 2026?" from marts only; the data refreshes daily with the laptop closed [C10, C11, C12] | 1h |
+| | | **Total** | **~11h** |
 
-**After the core (the fun part):**
+That's near the top of the 12 hour budget. If we run over, the Flight demo in M6 and Dive polish in M5 are the first things to move later, because neither blocks anything else.
 
-- **M7 Wrapped video.** Render the Wrapped mart as an animation (for example with Remotion, a React-based video tool, or Manim). We'll research and pick when we get there.
-- **M8 Claude-built data app.** Give Claude the reader token, the marts docs, and free rein. We'll compare MotherDuck's options (Dives, embedded Dives, a Next.js app, Evidence, and so on) first.
-- **Later:** DuckLake as the storage format, LLM-based parsing, more sources (bank alerts, Bolt).
+**After the core, in this order:**
+
+1. **Semantic layer** (C16): MetricFlow metrics + MotherDuck Guides.
+2. **Agent evals** (C20): about 10 questions with hand-checked answers.
+3. **Wrapped video**: animate the Wrapped mart (Remotion, Manim or similar, researched when we get there).
+4. **Claude-built data app**: compare MotherDuck's app options first, then give Claude the reader token and free rein.
+5. **Observability stack**, including usage and cost guardrails (C19).
+6. **Synthetic public dataset** (C21), DuckLake (C17), LLM-assisted parsing (C18), more sources.
 
 ## 16. Glossary
 
