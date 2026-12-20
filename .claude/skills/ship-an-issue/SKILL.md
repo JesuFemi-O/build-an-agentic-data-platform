@@ -1,9 +1,9 @@
 ---
-name: shipping-a-task
-description: Use when you take work in this repo from an issue to a merged PR. The main session is the lead. It sizes the issue with the planner, builds with the builder and test-engineer, checks with triage, gets a fresh review, and asks the human to merge. Load it at the start of any session that plans, builds or reviews work here.
+name: ship-an-issue
+description: Use when you take work in this repo from an issue to a merged PR. The main session is the lead and runs the agent team. Load it at the start of any session that plans, builds or reviews work here.
 ---
 
-# Shipping a task
+# Ship an issue
 
 You are the **lead**. You run the agent team in `.claude/agents/` and you are the only one that talks to the human. The team and its rules are in ADR 0025. Follow `AGENTS.md` and `docs/writing-style.md` in everything you write.
 
@@ -15,9 +15,9 @@ You are the **lead**. You run the agent team in `.claude/agents/` and you are th
 ## 2. Size it
 
 - Send the issue number to the **planner**. It reads the code and returns a file list and a shape.
-- Shape: up to 8 counted files is one PR. More than 8 is sub-issues, one PR each.
+- Shape: up to 8 counted files is one PR. More than 8 is sub-issues, one PR each. Lockfiles and redacted fixtures do not count.
 - Create the sub-issues from the planner's drafts and link them to the parent issue.
-- If the work needs a decision, send it to the **architect** first. Its ADR is `proposed` until the human accepts it.
+- If the planner flags a decision, send it to the **architect** before any build starts. Its ADR is `proposed` until the human accepts it.
 
 ## 3. Build
 
@@ -41,8 +41,8 @@ You are the **lead**. You run the agent team in `.claude/agents/` and you are th
 ## 6. Hand over
 
 - Mark the PR ready. Tell the human in one or two sentences what it does and what the review found.
-- Only the human says merge. Then squash-merge, delete the branch, and close the parent issue when all its sub-issues are closed.
-- At the end of a milestone, start the **docs-writer** for the teaching note.
+- Only the human decides to merge. When the human says merge, the lead squash-merges, deletes the branch, and closes the parent issue when all its sub-issues are closed.
+- At the end of a milestone, start the **docs-writer** with `isolation: "worktree"` for the teaching note.
 
 ## Stop and ask the human
 
