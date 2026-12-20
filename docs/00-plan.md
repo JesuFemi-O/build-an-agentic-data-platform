@@ -1,6 +1,6 @@
 # 00 · The plan: building an agentic data platform from your food and ride receipts
 
-> **Status:** planning agreed on 2026-12-20, except the reporting currency (D8). We agreed on three things before building: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions-draft)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support)). Decisions are in [section 14](#14-decisions) and milestones in [section 15](#15-milestones).
+> **Status:** planning agreed on 2026-12-20, except the reporting currency (D8). We agreed on three things before building: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support)). Decisions are in [section 14](#14-decisions) and milestones in [section 15](#15-milestones).
 > **Audience:** beginners, and anyone who has never owned a data platform from end to end.
 > **Time budget:** 8 to 12 hours to a working platform, then careful extensions.
 
@@ -100,7 +100,7 @@ There are two ways to read Gmail from code:
 1. **IMAP with an app password.** IMAP is the old, universal "read my mailbox" protocol. dlt ships a ready-made **inbox source** for it (`dlt init inbox duckdb`), built on Python's `imaplib`, with filters for sender and date. A Gmail *app password* is a 16-character password that only works for this one purpose. It needs 2-step verification switched on.
 2. **The Gmail API with OAuth.** More modern and more locked down, but it means creating a Google Cloud project and a consent screen, which is a lot of setup for a beginner.
 
-**Recommendation:** IMAP first. It works with any provider (Gmail, Outlook, iCloud), and readers can follow along in ten minutes. Google is pushing people toward OAuth, and Workspace accounts have already lost basic passwords, so we will write the code so the "how do I log in" part can be swapped later. All of our inboxes are personal Gmail accounts, so each one needs 2-step verification and its own app password. 🟡 *Decision D1.*
+**Recommendation:** IMAP first. It works with any provider (Gmail, Outlook, iCloud), and readers can follow along in ten minutes. Google is pushing people toward OAuth, and Workspace accounts have already lost basic passwords, so we will write the code so the "how do I log in" part can be swapped later. All of our inboxes are personal Gmail accounts, so each one needs 2-step verification and its own app password. ✅ *Decision D1, see section 14.*
 
 ### 4.1.1 Can we use dlt's ready-made inbox source? Not as it is
 
@@ -124,7 +124,7 @@ What it does well, and what we keep: incremental loading on UID, a `since` date,
 - Search with Gmail's own syntax over IMAP (`X-GM-RAW "from:uber.com OR from:glovoapp.com"`) and read `[Gmail]/All Mail`.
 - Keep a short list of headers (`From`, `Subject`, `Date`, `Message-ID`) and drop the rest.
 
-That's a good first lesson too: *always read the connector's code before trusting it with your data.* 🟡 *Decision D14.*
+That's a good first lesson too: *always read the connector's code before trusting it with your data.* ✅ *Decision D14, see section 14.*
 
 ### 4.2 Two or three inboxes
 
@@ -157,7 +157,7 @@ The pipeline does **not** try to understand the emails. It saves sender, subject
 - When a parser has a bug, we fix it and re-run dbt. We never have to re-download years of email.
 - When Uber changes its receipt template (it will), old and new formats sit side by side in `raw`, and we handle both.
 
-Parsing itself can happen in two places. Simple fields (total, currency, date) are easy with SQL and regex in dbt. Messy HTML (line items in a Glovo order) is easier in Python. **Plan:** a small Python parser package, run as a dlt *transformer* right after extraction, writing to `raw.parsed_receipts`, with unit tests against a few small, hand-redacted sample emails stored in the repo (fixtures, not a full synthetic dataset). dbt then takes over for typing, cleaning, and modelling. 🟡 *Decision D2.*
+Parsing itself can happen in two places. Simple fields (total, currency, date) are easy with SQL and regex in dbt. Messy HTML (line items in a Glovo order) is easier in Python. **Plan:** a small Python parser package, run as a dlt *transformer* right after extraction, writing to `raw.parsed_receipts`, with unit tests against a few small, hand-redacted sample emails stored in the repo (fixtures, not a full synthetic dataset). dbt then takes over for typing, cleaning, and modelling. ✅ *Decision D2, see section 14.*
 
 ### 4.5 Currencies
 
@@ -177,7 +177,7 @@ Most receipts are in Nigerian naira (NGN), with some Uber trips in GBP, MXN and 
 | Raw email bodies | Your private DuckDB file and MotherDuck `raw` database | Never |
 | Aggregated marts used by the Dive, video, app | MotherDuck `analytics`, shared read-only | Only what you choose |
 
-We also strip or hash personal bits (driver names, exact home address, phone numbers) in staging, so even the marts don't hold them. 🟡 *Decision D3* covers how much location detail you are happy to keep.
+We also strip or hash personal bits (driver names, exact home address, phone numbers) in staging, so even the marts don't hold them. ✅ *Decision D3, see section 14.* covers how much location detail you are happy to keep.
 
 ## 5. Storage and layers
 
@@ -192,7 +192,7 @@ The usual pattern, and the one we recommend:
 | **dev** | `data/dev.duckdb` on your laptop | Free, fast, offline, can be deleted and rebuilt in seconds |
 | **prod** | MotherDuck databases `raw` and `analytics` | Always on, shareable, what the Dive and agents read |
 
-Both dlt and dbt switch between them with one setting (dlt: `destination`, dbt: `--target dev|prod`). The cost of this split is that a few MotherDuck-only features (shares, Dives, Flights) can only be tested in prod. The alternative is a MotherDuck `analytics_dev` database, which is closer to prod but uses your 10 free compute hours. 🟡 *Decision D4.*
+Both dlt and dbt switch between them with one setting (dlt: `destination`, dbt: `--target dev|prod`). The cost of this split is that a few MotherDuck-only features (shares, Dives, Flights) can only be tested in prod. The alternative is a MotherDuck `analytics_dev` database, which is closer to prod but uses your 10 free compute hours. ✅ *Decision D4, see section 14.*
 
 ### 5.2 Databases and schemas
 
@@ -257,7 +257,7 @@ The Wrapped mart is deliberately simple: a tall table of `metric_name, metric_va
 
 ### 6.3 Which dbt
 
-`dbt-core` with the `dbt-duckdb` adapter is the mature, well-documented path, and it talks to MotherDuck by setting `path: "md:analytics"`. dbt v2 (Fusion) now ships with a built-in DuckDB adapter, which is newer and faster but has fewer tutorials. **Recommendation:** dbt-core + dbt-duckdb for this course, with a later note on v2. 🟡 *Decision D5.*
+`dbt-core` with the `dbt-duckdb` adapter is the mature, well-documented path, and it talks to MotherDuck by setting `path: "md:analytics"`. dbt v2 (Fusion) now ships with a built-in DuckDB adapter, which is newer and faster but has fewer tutorials. **Recommendation:** dbt-core + dbt-duckdb for this course, with a later note on v2. ✅ *Decision D5, see section 14.*
 
 ## 7. Repo layout
 
@@ -319,7 +319,7 @@ We go in the order you asked for:
 - Flights get **30 minutes of compute per day** and run **on demand** only.
 - **Scheduling needs a credit card on file**, even on the free Lite plan. Flights are also still in *public preview*.
 
-So for a free *schedule* we suggest **GitHub Actions cron** (free for public repos) as the "something runs every morning" layer, and Flights as the "run it inside MotherDuck" layer that we demo by triggering it by hand or from CI. 🟡 *Decision D6.*
+So for a free *schedule* we suggest **GitHub Actions cron** (free for public repos) as the "something runs every morning" layer, and Flights as the "run it inside MotherDuck" layer that we demo by triggering it by hand or from CI. ✅ *Decision D6, see section 14.*
 
 ## 10. Dashboards as code: Dives with review and preview
 
@@ -358,9 +358,9 @@ MotherDuck does not have a built-in semantic layer, so we have to pick one (this
 | **Boring Semantic Layer** | A small Python library built on Ibis, with an optional MCP server | Agents query governed metrics over MCP, which fits the "agentic" story | Another tool to learn. Better as a phase 2 experiment |
 | Cube, Rill, Malloy, Wren | Fuller semantic layer or BI tools | Mature | None of them works with Dives, and they add servers to run |
 
-**Proposal:** MetricFlow plus Guides when we reach the marts. Boring Semantic Layer is an optional phase 2 for agent queries. 🟡 *Decision D12.*
+**Proposal:** MetricFlow plus Guides when we reach the marts. Boring Semantic Layer is an optional phase 2 for agent queries. ✅ *Decision D12, see section 14.*
 
-**Evals from day one.** We should also write a small file of **question and answer evals** early, for example "How much did I spend on Glovo in March 2026?" with the answer checked by hand. Every time we change models, metrics or agent setup, we run the agent against these and see if it still gets them right. That's how you know the agentic part works, instead of hoping it does. 🟡 *Decision D13.*
+**Evals from day one.** We should also write a small file of **question and answer evals** early, for example "How much did I spend on Glovo in March 2026?" with the answer checked by hand. Every time we change models, metrics or agent setup, we run the agent against these and see if it still gets them right. That's how you know the agentic part works, instead of hoping it does. ✅ *Decision D13, see section 14.*
 
 ## 12. The agent toolkit: official skills, plugins and MCP servers
 
@@ -380,21 +380,21 @@ dbt and MotherDuck publish official, open-source sets. dlt's official set is tie
 | **MotherDuck** | [MotherDuck Skills](https://motherduck.com/docs/key-tasks/ai-and-motherduck/agent-skills/) | Skills for querying, Dives (`motherduck-create-dive`), Flights, Blueprints deploys, the CLI | `/plugin marketplace add motherduckdb/agent-skills` then `/plugin install motherduck-skills@motherduck-skills` | Dives, Flights, RBAC, deploys |
 | **MotherDuck** | Remote MCP server, and local [`mcp-server-motherduck`](https://github.com/motherduckdb/mcp-server-motherduck) | SQL tools, catalog search, Dive tools | Remote: add the hosted server. Local: `uvx mcp-server-motherduck` | Exploring data while building; scoped read-only access for agents |
 
-Things to check before we commit to these (I'll do this in Phase 0):
+Checks done during planning:
 
 - ~~Which dltHub toolkits are free.~~ **Checked: none are, for us.** dlt itself is open source (Apache 2.0), but **dltHub** is the paid platform on top of it. The AI Harness ships under the "dltHub License", which only allows use *in connection with dltHub Services* and explicitly not for code that runs on another runtime. That rules it out for a free, public course that runs on a laptop and MotherDuck. The `dlthub` CLI comes from the `dlt[hub]` extra and fetches those toolkits, so we skip it too. Instead we write our own small dlt skill, which is also a good lesson in how skills work.
 - The dbt kits (`dbt-agent-skills`, `dbt-mcp`) are Apache 2.0, MotherDuck's `agent-skills` is MIT and `mcp-server-motherduck` is MIT. All fine for a public repo.
 - The exact versions to pin, and whether any skill asks for credentials in chat. dltHub's own guide recommends a `CLAUDE.md` rule that the agent never asks for secrets in chat; we'll adopt it.
-- Whether to commit a project-level `.mcp.json` and plugin list so readers get the same setup with one command. 🟡 *Decision D9.*
+- Whether to commit a project-level `.mcp.json` and plugin list so readers get the same setup with one command. ✅ *Decision D9, see section 14.*
 
-## 13. Coding conventions (draft)
+## 13. Coding conventions
 
-Conventions are agreements that make the repo feel like one person wrote it. They matter even more with agents, because agents copy whatever patterns they see. **Proposal, to agree before writing code:**
+Conventions are agreements that make the repo feel like one person wrote it. They matter even more with agents, because agents copy whatever patterns they see. **Agreed on 2026-12-20:**
 
 **Python and dlt**
 - ✅ *Agreed 2026-12-20:* Python 3.12, managed with **uv** (`pyproject.toml`, `uv.lock` committed).
 - ✅ *Agreed 2026-12-20:* **ruff** for linting and formatting, **pytest** for tests, type hints on public functions.
-- 🟡 *Under discussion, see 13.1:* sources, destinations and pipelines are separate objects, put together at run time by a CLI. Resources are named as nouns (`emails`, `parsed_receipts`) and use `write_disposition="merge"` on a stable key, so re-runs never duplicate.
+- Sources, destinations and pipelines are separate objects, put together at run time by a CLI. Resources are named as nouns (`emails`, `parsed_receipts`) and use `write_disposition="merge"` on a stable key, so re-runs never duplicate.
 - ✅ *Agreed 2026-12-20:* `config.toml` is committed, `secrets.toml` and `.env` never are. A `.env.example` lists every variable with a fake value.
 - ✅ *Agreed 2026-12-20:* Parsers are pure functions (`html -> Receipt`) with a fixture test for every template version we meet.
 
@@ -423,7 +423,7 @@ Conventions are agreements that make the repo feel like one person wrote it. The
   └─ agents/            ← skills, MCP servers, evals
   ```
 
-  Numbers stay **global** (`ingestion/0007-own-the-inbox-source.md`), so every ADR has one unique id even if it moves folder, and the index still shows the order decisions were made. Each ADR starts with a small header: `status` (proposed, accepted, superseded), `date`, `domain`, and `supersedes` when it replaces an older one. 🟡 *Decision D16:* global numbers (recommended) or numbering per folder.
+  Numbers stay **global** (`ingestion/0007-own-the-inbox-source.md`), so every ADR has one unique id even if it moves folder, and the index still shows the order decisions were made. Each ADR starts with a small header: `status` (proposed, accepted, superseded), `date`, `domain`, and `supersedes` when it replaces an older one. ✅ *Decision D16:* global numbers.
 
 **Agents**
 - A root `CLAUDE.md` (and `AGENTS.md` for other assistants) holding the rules above plus: never ask for or print secrets, never paste raw email bodies into chat, use read-only tokens unless the task is a write, run `make check` before saying a task is done.
@@ -431,7 +431,7 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 **Docs**
 - One file per phase, `docs/NN-topic.md`, each ending with "What you learned" and "Try it yourself", so they can become video scripts later.
 
-### 13.1 Pipeline design: sources, destinations and pipelines assembled at run time (draft)
+### 13.1 Pipeline design: sources, destinations and pipelines assembled at run time
 
 dlt already has the three objects we want. We keep them apart in the code and only join them when a run starts:
 
@@ -465,7 +465,7 @@ dp runs --last 10                            # read the run ledger
 
 The same factory function is what GitHub Actions calls on a schedule and what a MotherDuck Flight calls later, so there is only one way to run a pipeline. Adding a new source (C15) means writing one module and adding one line to the registry.
 
-Open points: 🟡 *Decision D15*
+Settled in *Decision D15*: Typer, an explicit dict registry, and a `_ops.runs` ledger in each destination. The options we weighed:
 - CLI name (`dp` is a placeholder) and library: **Typer** (type hints become CLI options, good for teaching) or plain `argparse` (no dependency).
 - Registry as an explicit dict (simplest, recommended) or auto-discovered via Python entry points (more "plugin-like", more magic).
 - Where the ledger lives: a `_ops.runs` table next to the data in each destination (recommended), or one central place.
