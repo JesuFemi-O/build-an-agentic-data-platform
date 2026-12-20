@@ -36,3 +36,6 @@ logs/
 .DS_Store
 .idea/
 .vscode/
+
+# Local agent review files
+.agents/reviews/

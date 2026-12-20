@@ -34,3 +34,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0022](platform/0022-licences.md) | MIT for code, CC BY 4.0 for documentation | platform | accepted | — |
 | [0023](platform/0023-issues-first-workflow.md) | Every PR links an issue, and no PR closes without a comment | platform | accepted | — |
 | [0024](platform/0024-stable-readmes.md) | The root README is stable, and folder READMEs have one fixed purpose | platform | accepted | — |
+| [0025](agents/0025-agent-team.md) | A team of project agents does the build work, and a human merges | agents | accepted | — |

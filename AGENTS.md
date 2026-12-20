@@ -54,6 +54,8 @@ tests/       tests and redacted fixtures
 
 ## Git and reviews
 
+- **Agent team** ([ADR 0025](docs/decisions/agents/0025-agent-team.md)): the main session is the lead and runs the agents in `.claude/agents/` with the `ship-an-issue` skill. A fresh reviewer reviews every PR. Only a human decides to merge; the lead then squash-merges.
+- **PR size:** at most 8 counted files per PR. Lockfiles and redacted fixtures do not count. Larger work becomes sub-issues. Only a human adds `size:exempt`.
 - `main` is always deployable. Short branches: `feat/`, `fix/`, `docs/`, `chore/`.
 - [Conventional Commits](https://www.conventionalcommits.org/), e.g. `feat(dbt): add fct_orders`.
 - Small PRs, squash merge, CI must pass.
