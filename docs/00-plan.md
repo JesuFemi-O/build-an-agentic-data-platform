@@ -1,6 +1,6 @@
 # 00 · The plan: building an agentic data platform from your food and ride receipts
 
-> **Status:** planning. Nothing gets built until we agree on three things: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions-draft)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support-draft)). Decisions marked 🟡 are open ([section 14](#14-open-decisions)). The milestones in [section 15](#15-milestones-provisional) are provisional until then.
+> **Status:** planning. Nothing gets built until we agree on three things: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions-draft)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support)). Decisions marked 🟡 are open ([section 14](#14-open-decisions)). The milestones in [section 15](#15-milestones-provisional) are provisional until then.
 > **Audience:** beginners, and anyone who has never owned a data platform from end to end.
 > **Time budget:** 8 to 12 hours to a working platform, then careful extensions.
 
@@ -28,11 +28,11 @@ A lot of people have used a data warehouse. Far fewer have *owned* one. Owning i
 
 The tools are the easy part. The habit of answering those questions on purpose is the skill.
 
-### 2.1 The capabilities our platform must support (draft)
+### 2.1 The capabilities our platform must support
 
-A *capability* is something the platform can do for you, stated without naming a tool. We agree on these first, then pick tools and milestones that deliver them. **This list is a proposal: mark each one must, later, or drop.**
+A *capability* is something the platform can do for you, stated without naming a tool. We agree on these first, then pick tools and milestones that deliver them. **Agreed on 2026-12-20:** C1 to C15 are must-haves for the first build. The rest come later, in the order shown.
 
-| # | Capability | What it means in practice | Proposed |
+| # | Capability | What it means in practice | Status |
 | --- | --- | --- | --- |
 | C1 | **Multi-inbox ingestion** | Pull receipts from 2 to 3 inboxes, tagged by inbox alias | Must |
 | C2 | **Incremental loads and backfill** | Daily runs fetch only new mail; one command re-fetches a date range | Must |
@@ -45,15 +45,16 @@ A *capability* is something the platform can do for you, stated without naming a
 | C9 | **Dashboards as code** | Dives live in git, PRs get a preview link, merge publishes | Must |
 | C10 | **Agent access through MCP** | Agents can explore and answer questions from marts, read-only | Must |
 | C11 | **Runs on a schedule, on free tiers** | Something refreshes the data daily without a laptop being open | Must |
-| C12 | **One-command run, anyone can try it** | `make all` or `docker compose up`, plus a synthetic dataset so readers don't need your inbox | Must |
-| C13 | **Run observability** | A ledger of every run: when, how long, rows loaded, failures | Should |
-| C14 | **CI on every pull request** | Lint, unit tests for parsers, `dbt build` on sample data | Should |
-| C15 | **Plug-in pattern for new sources** | Adding a new sender (Bolt, a bank alert) means one parser and one staging model | Should |
-| C16 | **Metric definitions agents can trust** | "Total spent" is defined once in a semantic layer (see 11.1), so agents and dashboards agree | Later, or Must if D12 says so |
+| C12 | **One-command run, anyone can try it** | `make all` or `docker compose up` runs the whole platform end to end. (The synthetic dataset moved to C21.) | Must |
+| C13 | **Run observability** | A ledger of every run: when, how long, rows loaded, failures. The fuller observability stack comes later (C19) | Must |
+| C14 | **CI on every pull request** | Lint, parser unit tests on small redacted fixtures, dbt unit tests (which mock their inputs, so they need no dataset) | Must |
+| C15 | **Plug-in pattern for new sources** | Adding a new sender (Bolt, a bank alert) means one parser and one staging model | Must |
+| C16 | **Metric definitions agents can trust** | "Total spent" is defined once in a semantic layer (see 11.1), so agents and dashboards agree | Later (1st) |
 | C17 | **Open table format** | Store marts in DuckLake | Later |
 | C18 | **LLM-assisted parsing** | An agent drafts parsers for new templates, tested against fixtures | Later |
-| C19 | **Usage and cost guardrails** | Track MotherDuck compute so we stay inside the free tier | Later |
-| C20 | **Agent evals** | A small set of questions with known answers, re-run whenever models or agent setup change | Should |
+| C19 | **Usage and cost guardrails** | Track MotherDuck compute so we stay inside the free tier. Part of a future observability stack | Later |
+| C20 | **Agent evals** | A small set of questions with known answers, re-run whenever models or agent setup change. Only useful once C16 defines the metrics | Later (right after C16) |
+| C21 | **Synthetic public dataset** | Fake receipts so readers can run the platform without their own inbox. Built once we know the real data's quirks | Later |
 
 ## 3. The architecture at a glance
 
@@ -132,7 +133,7 @@ The pipeline does **not** try to understand the emails. It saves sender, subject
 - When a parser has a bug, we fix it and re-run dbt. We never have to re-download years of email.
 - When Uber changes its receipt template (it will), old and new formats sit side by side in `raw`, and we handle both.
 
-Parsing itself can happen in two places. Simple fields (total, currency, date) are easy with SQL and regex in dbt. Messy HTML (line items in a Glovo order) is easier in Python. **Plan:** a small Python parser package, run as a dlt *transformer* right after extraction, writing to `raw.parsed_receipts`, with unit tests against fake (synthetic) sample emails stored in the repo. dbt then takes over for typing, cleaning, and modelling. 🟡 *Decision D2.*
+Parsing itself can happen in two places. Simple fields (total, currency, date) are easy with SQL and regex in dbt. Messy HTML (line items in a Glovo order) is easier in Python. **Plan:** a small Python parser package, run as a dlt *transformer* right after extraction, writing to `raw.parsed_receipts`, with unit tests against a few small, hand-redacted sample emails stored in the repo (fixtures, not a full synthetic dataset). dbt then takes over for typing, cleaning, and modelling. 🟡 *Decision D2.*
 
 ### 4.5 Currencies
 
@@ -244,7 +245,7 @@ build-an-agentic-data-platform/
 ├─ dives/                    ← Dive source, deployed by CI (Blueprints layout)
 ├─ flights/                  ← later: pipelines packaged to run on MotherDuck
 ├─ warehouse/                ← SQL for roles, shares, grants (RBAC as code)
-├─ tests/fixtures/           ← synthetic receipt emails
+├─ tests/fixtures/           ← a few hand-redacted receipt emails for parser tests
 ├─ .github/workflows/        ← CI: lint, dbt build on sample data, Dive previews
 ├─ docker-compose.yml        ← "run everything" in one command
 ├─ Makefile                  ← make ingest / make transform / make all
@@ -390,10 +391,10 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 | D4 | Dev target | Local DuckDB file · MotherDuck dev database | Local file, MotherDuck for prod |
 | D5 | dbt flavour | dbt-core + dbt-duckdb · dbt v2 / Fusion | dbt-core + dbt-duckdb |
 | D6 | Scheduling on free tiers | GitHub Actions cron · Flights scheduling (card on file) · manual | GitHub Actions cron, Flights demoed on demand |
-| D7 | Public sample data | Ship a synthetic dataset so readers can run it without their inbox · not | Ship it. It also makes CI possible |
+| D7 | Public sample data | ✅ Decided: later (C21), once we understand the real data's quirks. Until then CI uses redacted fixtures and dbt unit tests | — |
 | D8 | Reporting currency and FX source (receipts are mostly NGN, some Uber in GBP, MXN, CAD) | Report in NGN · in USD or GBP · keep original only. FX from a free API that covers NGN (to verify: fawazahmed0 currency-api, open.er-api.com) or a hand-loaded dbt seed | Keep the original amount on every row, add one reporting currency in `intermediate`, rates in a dated `fx_rates` table. Pick NGN or GBP based on the story the Wrapped tells |
 | D9 | Ship the agent setup in the repo | Commit `.mcp.json`, plugin list, `CLAUDE.md` · leave it to each reader | Commit it, no secrets, versions pinned |
-| D10 | Capabilities | Which of C1 to C19 are must, later, or dropped | As marked in section 2.1 |
+| D10 | Capabilities | ✅ Decided: C1 to C15 must; C16, C20 (evals), C17, C18, C19, C21 later | — |
 | D11 | Conventions | Accept section 13 as is, or change parts | Accept, then record it as the first ADR |
 | D12 | Semantic layer | dbt MetricFlow · MotherDuck Guides · Boring Semantic Layer · Cube/Rill/Malloy/Wren · none yet | MetricFlow + Guides, Boring Semantic Layer as phase 2 |
 | D13 | Agent evals | Write Q&A evals early · add later · skip | Early, about 10 questions, checked by hand |
