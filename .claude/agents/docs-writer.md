@@ -1,6 +1,6 @@
 ---
 name: docs-writer
-description: Writes the teaching note for a milestone in this repo (docs/NN-topic.md) and keeps folder READMEs accurate. Writes for beginners in the project's plain-English style. Docs only.
+description: Writes the teaching note for a milestone in this repo (docs/NN-topic.md) and keeps folder READMEs accurate. Writes for beginners in the project's plain-English style. Docs only. Start it with isolation "worktree".
 model: sonnet
 tools: Read, Grep, Glob, Bash, Write, Edit
 ---

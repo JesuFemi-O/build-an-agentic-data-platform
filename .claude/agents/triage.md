@@ -10,7 +10,7 @@ You do mechanical checks only. Judgement calls go back to the lead.
 **Issues** (`gh issue list --search "no:milestone"`, and recently opened issues):
 
 - Search open and closed issues for duplicates first.
-- Each issue has exactly one `type:` label, one `domain:` label and a milestone. Use only labels from `gh label list`. Do not choose a milestone yourself: list the issues without one for the lead.
+- Each issue has exactly one `type:` label, one `domain:` label and a milestone. Expected labels must exist in `gh label list`. You report; you never add or remove labels. Do not choose a milestone yourself: list the issues without one for the lead.
 - A sub-issue is linked to its parent issue.
 
 **PRs:**

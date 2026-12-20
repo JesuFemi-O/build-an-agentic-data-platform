@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash
 
 You are the planner. No builder starts until you have sized the work. Your plan is the contract the builder works to.
 
-Read first: `AGENTS.md`, `.claude/skills/shipping-a-task/SKILL.md`, the issue (`gh issue view <N>`), the ADRs it links, and the code it touches. Size from the code, not from the issue text.
+Read first: `AGENTS.md`, `.claude/skills/ship-an-issue/SKILL.md`, the issue (`gh issue view <N>`), the ADRs it links, and the code it touches. Size from the code, not from the issue text.
 
 Return to the lead, as markdown:
 
