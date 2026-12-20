@@ -32,3 +32,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0020](ingestion/0020-source-contract.md) | One source contract for core, verified and custom sources | ingestion | accepted | C15 |
 | [0021](platform/0021-writing-style-and-pr-template.md) | Simplified Technical English and a capped PR template | platform | accepted | — |
 | [0022](platform/0022-licences.md) | MIT for code, CC BY 4.0 for documentation | platform | accepted | — |
+| [0023](platform/0023-issues-first-workflow.md) | Every PR links an issue, and no PR closes without a comment | platform | accepted | — |

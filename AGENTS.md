@@ -57,6 +57,8 @@ tests/       tests and redacted fixtures
 - `main` is always deployable. Short branches: `feat/`, `fix/`, `docs/`, `chore/`.
 - [Conventional Commits](https://www.conventionalcommits.org/), e.g. `feat(dbt): add fct_orders`.
 - Small PRs, squash merge, CI must pass.
+- **Issues first** ([ADR 0023](docs/decisions/platform/0023-issues-first-workflow.md)): every piece of work has an issue from a template, with one `type:` label, one `domain:` label and a milestone. Every PR description has `Closes #N` (or `Refs #N`). The `pr-hygiene` check fails without it.
+- **Never close a PR without merging and without a comment.** Comment first: say why, and link the replacement PR or issue.
 - A significant decision gets an ADR from [`docs/decisions/_template.md`](docs/decisions/_template.md). Accepted ADRs are superseded, never rewritten.
 
 ## Writing

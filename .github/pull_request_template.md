@@ -9,9 +9,12 @@ Do not add headings.
 
 <!-- What this PR changes and why. 3 sentences or fewer. -->
 
-## Linked decisions
+## Linked issue and decisions
 
-<!-- ADRs, plan items (D1, C15, M1) or issues. "None" if none. -->
+<!-- Required: "Closes #N", or "Refs #N" for partial work. CI fails without it. -->
+Closes #
+
+<!-- ADRs or plan items (D1, C15, M1). "None" if none. -->
 
 ## Changes
 

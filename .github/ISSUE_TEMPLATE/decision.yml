@@ -1,0 +1,28 @@
+name: Decision
+description: A choice that needs an ADR before work starts.
+title: "decide: <question>"
+labels: ["type:decision"]
+body:
+  - type: markdown
+    attributes:
+      value: "Follow docs/writing-style.md. The outcome becomes an ADR from docs/decisions/_template.md."
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: The decision to make, and why it matters now. 3 sentences or fewer.
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options
+      description: One per line, with the main trade-off.
+    validations:
+      required: true
+  - type: input
+    id: recommendation
+    attributes:
+      label: Recommendation
+    validations:
+      required: false
