@@ -30,6 +30,7 @@ tests/       tests and redacted fixtures
 
 - Python 3.12, managed with **uv**. Add dependencies with `uv add`; commit `pyproject.toml` and `uv.lock`.
 - **ruff** for lint and format, **pytest** for tests, type hints on public functions.
+- **Size limits** ([ADR 0026](docs/decisions/platform/0026-file-length-limits.md)): a Python module outside `tests/` has at most 300 lines, a test file 400, a dbt model 150. `tests/test_file_sizes.py` fails on a longer file. Split it.
 - `config.toml` is committed; `secrets.toml` and `.env` never are. Every variable is listed in `.env.example` with a fake value.
 - **Pipelines are assembled at run time** ([ADR 0009](docs/decisions/ingestion/0009-runtime-pipeline-factory.md)):
   - Sources are `@dlt.source` functions in `ingestion/sources/<name>/`, registered in one explicit dict. Resources are nouns (`emails`, `parsed_receipts`) and live with their source.
