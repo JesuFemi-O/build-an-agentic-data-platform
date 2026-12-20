@@ -54,6 +54,7 @@ tests/       tests and redacted fixtures
 
 ## Git and reviews
 
+- **Agent team** ([ADR 0025](docs/decisions/agents/0025-agent-team.md)): the main session is the lead and runs the agents in `.claude/agents/` with the `shipping-a-task` skill. A fresh reviewer reviews every PR. Only a human merges.
 - `main` is always deployable. Short branches: `feat/`, `fix/`, `docs/`, `chore/`.
 - [Conventional Commits](https://www.conventionalcommits.org/), e.g. `feat(dbt): add fct_orders`.
 - Small PRs, squash merge, CI must pass.
