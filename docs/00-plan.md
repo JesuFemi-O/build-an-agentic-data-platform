@@ -100,7 +100,31 @@ There are two ways to read Gmail from code:
 1. **IMAP with an app password.** IMAP is the old, universal "read my mailbox" protocol. dlt ships a ready-made **inbox source** for it (`dlt init inbox duckdb`), built on Python's `imaplib`, with filters for sender and date. A Gmail *app password* is a 16-character password that only works for this one purpose. It needs 2-step verification switched on.
 2. **The Gmail API with OAuth.** More modern and more locked down, but it means creating a Google Cloud project and a consent screen, which is a lot of setup for a beginner.
 
-**Recommendation:** IMAP first. It works with any provider (Gmail, Outlook, iCloud), the dlt source already exists, and readers can follow along in ten minutes. Google is pushing people toward OAuth, and Workspace accounts have already lost basic passwords, so we will write the code so the "how do I log in" part can be swapped later. All of our inboxes are personal Gmail accounts, so each one needs 2-step verification and its own app password. 🟡 *Decision D1.*
+**Recommendation:** IMAP first. It works with any provider (Gmail, Outlook, iCloud), and readers can follow along in ten minutes. Google is pushing people toward OAuth, and Workspace accounts have already lost basic passwords, so we will write the code so the "how do I log in" part can be swapped later. All of our inboxes are personal Gmail accounts, so each one needs 2-step verification and its own app password. 🟡 *Decision D1.*
+
+### 4.1.1 Can we use dlt's ready-made inbox source? Not as it is
+
+We read the source code (`dlt-hub/verified-sources`, `sources/inbox`, last changed November 2026) to check whether it does what we need. It gets the plumbing right but falls short in the places that matter most for us:
+
+| What we need | What the source does | Impact |
+| --- | --- | --- |
+| The **HTML body**, because receipts are HTML | Keeps only `text/plain` parts of multipart emails. HTML is dropped | 🔴 Blocker. Uber and Glovo put the details (totals, items, fees) in HTML |
+| Correct text in any charset (₦, £, accents) | Decodes every part as UTF-8 and silently ignores errors | 🟠 Garbled characters in some emails |
+| A unique key across 2 to 3 inboxes | Primary key is the IMAP `message_uid`, which is only unique *inside one mailbox* | 🔴 Blocker. Loading two inboxes into one table would overwrite rows |
+| Filter on several senders (Uber has a few addresses, plus Glovo) | Builds `OR FROM a FROM b FROM c`, but IMAP's `OR` takes exactly two terms | 🟠 Breaks with 3+ senders |
+| Find archived receipts | Reads `INBOX` by default. In Gmail, archived mail only lives in `[Gmail]/All Mail` | 🟡 Configurable, but easy to miss |
+| A tidy raw table | Stores every email header as a column (To, From, Received, …) | 🟡 Wide, noisy, and carries personal data |
+
+What it does well, and what we keep: incremental loading on UID, a `since` date, a `uids → messages` transformer chain, and opening the mailbox read-only.
+
+**Plan:** `dlt init inbox` copies the source's code *into our repo*. That's how dlt verified sources work: they're a starting point you own, not a black box. We'll start from that copy and change it:
+
+- Store the **raw RFC 822 message** (the full original email) plus decoded `text_html` and `text_plain`, each with its own charset.
+- Key every row on `(inbox_id, message_id)`, where `message_id` is the email's own `Message-ID` header. Also keep `uid` and the mailbox's `UIDVALIDITY` for incremental loading.
+- Search with Gmail's own syntax over IMAP (`X-GM-RAW "from:uber.com OR from:glovoapp.com"`) and read `[Gmail]/All Mail`.
+- Keep a short list of headers (`From`, `Subject`, `Date`, `Message-ID`) and drop the rest.
+
+That's a good first lesson too: *always read the connector's code before trusting it with your data.* 🟡 *Decision D14.*
 
 ### 4.2 Two or three inboxes
 
@@ -398,6 +422,7 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 | D11 | Conventions | Accept section 13 as is, or change parts | Accept, then record it as the first ADR |
 | D12 | Semantic layer | dbt MetricFlow · MotherDuck Guides · Boring Semantic Layer · Cube/Rill/Malloy/Wren · none yet | MetricFlow + Guides, Boring Semantic Layer as phase 2 |
 | D13 | Agent evals | Write Q&A evals early · add later · skip | Early, about 10 questions, checked by hand |
+| D14 | Inbox connector | Use dlt's inbox source as is · start from its copied code and fix it · write our own from scratch · switch to the Gmail API | Start from the copied code and fix it (HTML bodies, cross-inbox keys, Gmail search, All Mail) |
 
 ## 15. Milestones (provisional)
 
@@ -407,7 +432,7 @@ Each milestone ends with something you can show, and a teaching note in `docs/`.
 
 | # | Milestone | Done when | Est. |
 | --- | --- | --- | --- |
-| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D13 answered | outside the build budget |
+| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D14 answered | outside the build budget |
 | M0 | **Foundations**: repo, uv, Makefile, Docker, MotherDuck account, two service accounts, secrets set up | `make check` passes, `.gitignore` blocks secrets | 1h |
 | M1 | **Ingest**: dlt inbox pipeline over all inboxes, incremental, to local DuckDB | `raw.inbox_emails` has every Uber and Glovo email, second run loads only new ones | 1.5–2h |
 | M2 | **Parse**: Uber (rides + Eats) and Glovo parsers with fixture tests | `raw.parsed_receipts` covers 95%+ of emails, failures listed in a table | 2–2.5h |
