@@ -368,11 +368,12 @@ We build this *with* coding agents, so the agents need to know the tools as well
 - **Skills** are instructions and know-how an agent loads when a task needs it ("how to write a dbt staging model the dbt Labs way").
 - **MCP servers** are tools an agent can call ("run this query", "list my pipelines").
 
-Every vendor in our stack now publishes an official set. We only use official ones, pin their versions, and read the skill files before trusting them, because a skill is effectively code that steers the agent.
+dbt and MotherDuck publish official, open-source sets. dlt's official set is tied to its paid platform, so for dlt we write our own. We only use official or our own skills, pin their versions, and read the skill files before trusting them, because a skill is effectively code that steers the agent.
 
 | Tool | Official kit | What's in it | How to install (Claude Code) | We use it for |
 | --- | --- | --- | --- | --- |
-| **dlt** | [dltHub AI Harness](https://dlthub.com/docs/hub/ai-harness/toolkits) | Toolkits of skills and rules, a router skill, and the `dlt-workspace-mcp` server to inspect pipelines, tables, and sources | `uv run dlthub ai init --agent claude` (also on the Claude plugin marketplace) | Writing and debugging the inbox pipeline |
+| **dlt** | ~~dltHub AI Harness~~ ❌ not usable here (see below) | — | — | — |
+| **dlt** | Our own project skill + the [dlt docs for LLMs](https://dlthub.com/docs/llms.txt) | A `skills/dlt-pipelines` skill we write: our conventions, the inbox source changes, how to run and inspect pipelines | Lives in the repo | Writing and debugging the inbox pipeline |
 | **dbt** | [dbt Agent Skills](https://docs.getdbt.com/blog/dbt-agent-skills) | Skills for building models, writing tests, exploring sources, semantic layer, configuring the dbt MCP server | `/plugin marketplace add dbt-labs/dbt-agent-skills` then `/plugin install dbt@dbt-agent-marketplace` | Modelling, tests, docs |
 | **dbt** | [dbt MCP server](https://github.com/dbt-labs/dbt-mcp) | Tools to run dbt commands, read lineage and model docs | Configured via the skill above, local mode works with dbt Core | Letting agents read lineage and docs |
 | **MotherDuck** | [MotherDuck Skills](https://motherduck.com/docs/key-tasks/ai-and-motherduck/agent-skills/) | Skills for querying, Dives (`motherduck-create-dive`), Flights, Blueprints deploys, the CLI | `/plugin marketplace add motherduckdb/agent-skills` then `/plugin install motherduck-skills@motherduck-skills` | Dives, Flights, RBAC, deploys |
@@ -380,7 +381,8 @@ Every vendor in our stack now publishes an official set. We only use official on
 
 Things to check before we commit to these (I'll do this in Phase 0):
 
-- Which dltHub toolkits are free and open source, and which assume dltHub's paid managed runtime. We only want the free parts.
+- ~~Which dltHub toolkits are free.~~ **Checked: none are, for us.** dlt itself is open source (Apache 2.0), but **dltHub** is the paid platform on top of it. The AI Harness ships under the "dltHub License", which only allows use *in connection with dltHub Services* and explicitly not for code that runs on another runtime. That rules it out for a free, public course that runs on a laptop and MotherDuck. The `dlthub` CLI comes from the `dlt[hub]` extra and fetches those toolkits, so we skip it too. Instead we write our own small dlt skill, which is also a good lesson in how skills work.
+- The dbt kits (`dbt-agent-skills`, `dbt-mcp`) are Apache 2.0, MotherDuck's `agent-skills` is MIT and `mcp-server-motherduck` is MIT. All fine for a public repo.
 - The exact versions to pin, and whether any skill asks for credentials in chat. dltHub's own guide recommends a `CLAUDE.md` rule that the agent never asks for secrets in chat; we'll adopt it.
 - Whether to commit a project-level `.mcp.json` and plugin list so readers get the same setup with one command. 🟡 *Decision D9.*
 
@@ -479,7 +481,7 @@ Each milestone ends with something you can show, and a teaching note in `docs/`.
 - MotherDuck: [dbt integration](https://motherduck.com/docs/integrations/transformation/dbt), [dbt dual execution](https://motherduck.com/docs/cookbook/dbt-dual-execution/), [DuckLake](https://motherduck.com/docs/concepts/database-and-storage/ducklake.md)
 - MCP: [mcp-server-motherduck](https://github.com/motherduckdb/mcp-server-motherduck)
 - Semantic layer: [dbt MetricFlow on MotherDuck](https://motherduck.com/docs/cookbook/dbt-metricflow/)
-- Agent kits: [dltHub AI Harness](https://dlthub.com/features/ai-harness), [dbt Agent Skills](https://docs.getdbt.com/blog/dbt-agent-skills), [MotherDuck Skills](https://motherduck.com/docs/key-tasks/ai-and-motherduck/agent-skills/), [MotherDuck Skills blog](https://motherduck.com/blog/motherduck-agent-skills/)
+- Agent kits: [dltHub AI Harness licence](https://github.com/dlt-hub/dlthub-ai-harness/blob/master/LICENSE), [dltHub pricing](https://dlthub.com/pricing), [dbt Agent Skills](https://docs.getdbt.com/blog/dbt-agent-skills), [MotherDuck Skills](https://motherduck.com/docs/key-tasks/ai-and-motherduck/agent-skills/), [MotherDuck Skills blog](https://motherduck.com/blog/motherduck-agent-skills/)
 - dlt: [Inbox verified source](https://dlthub.com/docs/dlt-ecosystem/verified-sources/inbox)
 - dbt: [DuckDB setup](https://docs.getdbt.com/docs/core/connect-data-platform/duckdb-setup), [dbt-duckdb](https://github.com/duckdb/dbt-duckdb), [DuckDB ships inside dbt v2](https://duckdb.org/2026/09/22/dbt-fusion)
 - Google: [Transition from less secure apps to OAuth](https://knowledge.workspace.google.com/admin/sync/transition-from-less-secure-apps-to-oauth)
