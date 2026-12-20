@@ -29,8 +29,9 @@ logs/
 # dlt local pipeline state
 .dlt/.pipelines/
 
-# Claude Code personal settings
+# Claude Code personal settings and agent worktrees
 .claude/settings.local.json
+.claude/worktrees/
 
 # OS / editors
 .DS_Store
