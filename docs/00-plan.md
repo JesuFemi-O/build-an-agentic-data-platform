@@ -264,6 +264,7 @@ The Wrapped mart is deliberately simple: a tall table of `metric_name, metric_va
 ```
 build-an-agentic-data-platform/
 ├─ docs/                     ← this plan and the teaching notes, one file per phase
+│  └─ decisions/<domain>/     ← ADRs, grouped by domain
 ├─ ingestion/                ← dlt pipelines
 │  ├─ inbox_pipeline.py
 │  ├─ parsers/               ← uber.py, glovo.py (+ tests)
@@ -407,7 +408,22 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 **Git and reviews**
 - `main` is always deployable. Short-lived branches named `feat/`, `fix/`, `docs/`, `chore/`.
 - [Conventional Commits](https://www.conventionalcommits.org/) (`feat(dbt): add fct_orders`), small PRs, squash merge, CI must pass.
-- Decisions get a short record in `docs/decisions/NNNN-title.md` (an ADR: context, decision, consequences), so the "why" survives.
+- Decisions get a short record (an **ADR**, architecture decision record: context, decision, consequences), so the "why" survives. ADRs are grouped in **domain folders**:
+
+  ```
+  docs/decisions/
+  ├─ README.md          ← index of every ADR: number, title, domain, status
+  ├─ platform/          ← repo, tooling, conventions, environments
+  ├─ ingestion/         ← sources, parsers, dlt, the pipeline factory
+  ├─ warehouse/         ← databases, schemas, layers, storage formats
+  ├─ modelling/         ← dbt, grain, metrics, semantic layer
+  ├─ access/            ← RBAC, service accounts, shares, secrets, PII
+  ├─ orchestration/     ← scheduling, CI, Flights, run ledger
+  ├─ serving/           ← Dives, the data app, the Wrapped video
+  └─ agents/            ← skills, MCP servers, evals
+  ```
+
+  Numbers stay **global** (`ingestion/0007-own-the-inbox-source.md`), so every ADR has one unique id even if it moves folder, and the index still shows the order decisions were made. Each ADR starts with a small header: `status` (proposed, accepted, superseded), `date`, `domain`, and `supersedes` when it replaces an older one. 🟡 *Decision D16:* global numbers (recommended) or numbering per folder.
 
 **Agents**
 - A root `CLAUDE.md` (and `AGENTS.md` for other assistants) holding the rules above plus: never ask for or print secrets, never paste raw email bodies into chat, use read-only tokens unless the task is a write, run `make check` before saying a task is done.
@@ -473,6 +489,7 @@ Open points: 🟡 *Decision D15*
 | D13 | Agent evals | Write Q&A evals early · add later · skip | Early, about 10 questions, checked by hand |
 | D14 | Inbox connector | Use dlt's inbox source as is · start from its copied code and fix it · write our own from scratch · switch to the Gmail API | Start from the copied code and fix it (HTML bodies, cross-inbox keys, Gmail search, All Mail) |
 | D15 | Pipeline factory and CLI | Typer or argparse · registry as dict or entry points · ledger per destination or central | Typer, explicit dict, `_ops.runs` in each destination |
+| D16 | ADR numbering | Global numbers across domain folders · per-folder numbers | Global, with an index README |
 
 ## 15. Milestones (provisional)
 
@@ -482,7 +499,7 @@ Each milestone ends with something you can show, and a teaching note in `docs/`.
 
 | # | Milestone | Done when | Est. |
 | --- | --- | --- | --- |
-| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D15 answered | outside the build budget |
+| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D16 answered | outside the build budget |
 | M0 | **Foundations**: repo, uv, Makefile, Docker, MotherDuck account, two service accounts, secrets set up | `make check` passes, `.gitignore` blocks secrets | 1h |
 | M1 | **Ingest**: dlt inbox pipeline over all inboxes, incremental, to local DuckDB | `raw.inbox_emails` has every Uber and Glovo email, second run loads only new ones | 1.5–2h |
 | M2 | **Parse**: Uber (rides + Eats) and Glovo parsers with fixture tests | `raw.parsed_receipts` covers 95%+ of emails, failures listed in a table | 2–2.5h |
