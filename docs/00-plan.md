@@ -394,8 +394,8 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 - ✅ *Agreed 2026-12-20:* Python 3.12, managed with **uv** (`pyproject.toml`, `uv.lock` committed).
 - ✅ *Agreed 2026-12-20:* **ruff** for linting and formatting, **pytest** for tests, type hints on public functions.
 - One dlt pipeline per source family (`inbox`), resources named as nouns (`emails`, `parsed_receipts`), `write_disposition="merge"` keyed on the email's message id so re-runs never duplicate.
-- `config.toml` is committed, `secrets.toml` and `.env` never are. A `.env.example` lists every variable with a fake value.
-- Parsers are pure functions (`html -> Receipt`) with a fixture test for every template version we meet.
+- ✅ *Agreed 2026-12-20:* `config.toml` is committed, `secrets.toml` and `.env` never are. A `.env.example` lists every variable with a fake value.
+- ✅ *Agreed 2026-12-20:* Parsers are pure functions (`html -> Receipt`) with a fixture test for every template version we meet.
 
 **dbt and SQL**
 - Model names: `stg_<source>__<entity>`, `int_<entity>__<verb>`, `fct_<event>`, `dim_<thing>`, `mart_<use>`.
