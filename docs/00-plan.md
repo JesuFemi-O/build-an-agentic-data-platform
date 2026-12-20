@@ -49,10 +49,11 @@ A *capability* is something the platform can do for you, stated without naming a
 | C13 | **Run observability** | A ledger of every run: when, how long, rows loaded, failures | Should |
 | C14 | **CI on every pull request** | Lint, unit tests for parsers, `dbt build` on sample data | Should |
 | C15 | **Plug-in pattern for new sources** | Adding a new sender (Bolt, a bank alert) means one parser and one staging model | Should |
-| C16 | **Metric definitions agents can trust** | "Total spent" is defined once (semantic layer or a metrics mart), so agents and dashboards agree | Later |
+| C16 | **Metric definitions agents can trust** | "Total spent" is defined once in a semantic layer (see 11.1), so agents and dashboards agree | Later, or Must if D12 says so |
 | C17 | **Open table format** | Store marts in DuckLake | Later |
 | C18 | **LLM-assisted parsing** | An agent drafts parsers for new templates, tested against fixtures | Later |
 | C19 | **Usage and cost guardrails** | Track MotherDuck compute so we stay inside the free tier | Later |
+| C20 | **Agent evals** | A small set of questions with known answers, re-run whenever models or agent setup change | Should |
 
 ## 3. The architecture at a glance
 
@@ -302,6 +303,23 @@ Two gotchas worth teaching: deleting a Dive's files from git does **not** delete
 
 The interesting lesson: **the agent is just another identity**. It gets a role, a token, and a scope, like any other tool in section 8. The dbt MCP server (which lets an agent read model docs and lineage) is a nice stretch goal.
 
+### 11.1 A semantic layer, so agents and dashboards agree on numbers
+
+If an agent computes "total spent on food" one way and the Dive computes it another way, people stop trusting both. A **semantic layer** solves this. You define each metric once (what it sums, how it filters, what you can slice it by), and every consumer asks for the metric by name instead of writing its own SQL.
+
+MotherDuck does not have a built-in semantic layer, so we have to pick one (this is capability C16):
+
+| Option | What it is | Fits us because | Watch out for |
+| --- | --- | --- | --- |
+| **dbt MetricFlow** (open source, with dbt Core) | Metrics and semantic models defined in YAML next to our dbt models. MotherDuck has a [cookbook](https://motherduck.com/docs/cookbook/dbt-metricflow/) for it | It sits in the dbt project we already have, and the dbt skills cover it | Needs a time spine model and the `DBT_TARGET` setting |
+| **MotherDuck Guides** | Written context MotherDuck's agents and Dives read ("what each table means, how to compute X") | Zero new tools, and it improves agent answers straight away | It's guidance in prose, not enforced definitions |
+| **Boring Semantic Layer** | A small Python library built on Ibis, with an optional MCP server | Agents query governed metrics over MCP, which fits the "agentic" story | Another tool to learn. Better as a phase 2 experiment |
+| Cube, Rill, Malloy, Wren | Fuller semantic layer or BI tools | Mature | None of them works with Dives, and they add servers to run |
+
+**Proposal:** MetricFlow plus Guides when we reach the marts. Boring Semantic Layer is an optional phase 2 for agent queries. 🟡 *Decision D12.*
+
+**Evals from day one.** We should also write a small file of **question and answer evals** early, for example "How much did I spend on Glovo in March 2026?" with the answer checked by hand. Every time we change models, metrics or agent setup, we run the agent against these and see if it still gets them right. That's how you know the agentic part works, instead of hoping it does. 🟡 *Decision D13.*
+
 ## 12. The agent toolkit: official skills, plugins and MCP servers
 
 We build this *with* coding agents, so the agents need to know the tools as well as we do. Two kinds of help exist, and they work together:
@@ -369,6 +387,8 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 | D9 | Ship the agent setup in the repo | Commit `.mcp.json`, plugin list, `CLAUDE.md` · leave it to each reader | Commit it, no secrets, versions pinned |
 | D10 | Capabilities | Which of C1 to C19 are must, later, or dropped | As marked in section 2.1 |
 | D11 | Conventions | Accept section 13 as is, or change parts | Accept, then record it as the first ADR |
+| D12 | Semantic layer | dbt MetricFlow · MotherDuck Guides · Boring Semantic Layer · Cube/Rill/Malloy/Wren · none yet | MetricFlow + Guides, Boring Semantic Layer as phase 2 |
+| D13 | Agent evals | Write Q&A evals early · add later · skip | Early, about 10 questions, checked by hand |
 
 ## 15. Milestones (provisional)
 
@@ -378,7 +398,7 @@ Each milestone ends with something you can show, and a teaching note in `docs/`.
 
 | # | Milestone | Done when | Est. |
 | --- | --- | --- | --- |
-| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D11 answered | outside the build budget |
+| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D13 answered | outside the build budget |
 | M0 | **Foundations**: repo, uv, Makefile, Docker, MotherDuck account, two service accounts, secrets set up | `make check` passes, `.gitignore` blocks secrets | 1h |
 | M1 | **Ingest**: dlt inbox pipeline over all inboxes, incremental, to local DuckDB | `raw.inbox_emails` has every Uber and Glovo email, second run loads only new ones | 1.5–2h |
 | M2 | **Parse**: Uber (rides + Eats) and Glovo parsers with fixture tests | `raw.parsed_receipts` covers 95%+ of emails, failures listed in a table | 2–2.5h |
@@ -416,6 +436,7 @@ Each milestone ends with something you can show, and a teaching note in `docs/`.
 - MotherDuck: [Flights](https://motherduck.com/docs/key-tasks/flights/), [Run a dlt pipeline as a Flight](https://motherduck.com/docs/cookbook/flight-dlt-ingest/), [Pricing](https://motherduck.com/product/pricing/)
 - MotherDuck: [dbt integration](https://motherduck.com/docs/integrations/transformation/dbt), [dbt dual execution](https://motherduck.com/docs/cookbook/dbt-dual-execution/), [DuckLake](https://motherduck.com/docs/concepts/database-and-storage/ducklake.md)
 - MCP: [mcp-server-motherduck](https://github.com/motherduckdb/mcp-server-motherduck)
+- Semantic layer: [dbt MetricFlow on MotherDuck](https://motherduck.com/docs/cookbook/dbt-metricflow/)
 - Agent kits: [dltHub AI Harness](https://dlthub.com/features/ai-harness), [dbt Agent Skills](https://docs.getdbt.com/blog/dbt-agent-skills), [MotherDuck Skills](https://motherduck.com/docs/key-tasks/ai-and-motherduck/agent-skills/), [MotherDuck Skills blog](https://motherduck.com/blog/motherduck-agent-skills/)
 - dlt: [Inbox verified source](https://dlthub.com/docs/dlt-ecosystem/verified-sources/inbox)
 - dbt: [DuckDB setup](https://docs.getdbt.com/docs/core/connect-data-platform/duckdb-setup), [dbt-duckdb](https://github.com/duckdb/dbt-duckdb), [DuckDB ships inside dbt v2](https://duckdb.org/2026/09/22/dbt-fusion)
