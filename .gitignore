@@ -38,4 +38,4 @@ logs/
 .vscode/
 
 # Local agent review files
-.agents/
+.agents/reviews/

@@ -17,14 +17,14 @@ You are the **lead**. You run the agent team in `.claude/agents/` and you are th
 - Send the issue number to the **planner**. It reads the code and returns a file list and a shape.
 - Shape: up to 8 counted files is one PR. More than 8 is sub-issues, one PR each. Lockfiles and redacted fixtures do not count.
 - Create the sub-issues from the planner's drafts and link them to the parent issue.
-- If the planner flags a decision, send it to the **architect** before any build starts. Its ADR is `proposed` until the human accepts it.
+- If the planner flags a decision, create a `decision` issue, then send it to the **architect** before any build starts. Its ADR is `proposed` until the human accepts it.
 
 ## 3. Build
 
 - Start a **builder** per issue with `isolation: "worktree"`. Brief it with the issue number, the planner's file list, and the base branch.
 - Use `model: opus` for judgement work: design choices, secrets or access, data loss risk, an unclear root cause, or fixing review findings. Use the default `sonnet` for the rest.
-- A PR that needs another open PR is stacked on it with `gh stack`. Independent PRs branch from `main`.
-- Start the **test-engineer** for parsers, fixtures and tests that need care.
+- A PR that needs another open PR is stacked on it with `gh stack` (install once: `gh extension install github/gh-stack`). Independent PRs branch from `main`.
+- Start the **test-engineer** for parsers, fixtures and tests that need care. Its tests go on the builder's branch for the same issue, unless the lead gives it its own issue.
 - Run at most four builders at once. Never give two builders the same files.
 
 ## 4. Check
@@ -42,6 +42,7 @@ You are the **lead**. You run the agent team in `.claude/agents/` and you are th
 
 - Mark the PR ready. Tell the human in one or two sentences what it does and what the review found.
 - Only the human decides to merge. When the human says merge, the lead squash-merges, deletes the branch, and closes the parent issue when all its sub-issues are closed.
+- After a squash merge in a stack, rebase the next PR onto `main` (`gh stack rebase`) before anyone reviews it again. Otherwise it shows the merged PR's files too.
 - At the end of a milestone, start the **docs-writer** with `isolation: "worktree"` for the teaching note.
 
 ## Stop and ask the human
