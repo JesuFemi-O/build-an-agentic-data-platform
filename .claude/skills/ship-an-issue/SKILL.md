@@ -43,6 +43,7 @@ You are the **lead**. You run the agent team in `.claude/agents/` and you are th
 - Mark the PR ready. Tell the human in one or two sentences what it does and what the review found.
 - Only the human decides to merge. When the human says merge, the lead squash-merges, deletes the branch, and closes the parent issue when all its sub-issues are closed.
 - After a squash merge in a stack, rebase the next PR onto `main` (`gh stack rebase`) before anyone reviews it again. Otherwise it shows the merged PR's files too.
+- Never merge a PR whose base is not `main`. Merging into a lower PR's branch after that PR is merged leaves the work off `main`.
 - At the end of a milestone, start the **docs-writer** with `isolation: "worktree"` for the teaching note.
 
 ## Stop and ask the human
