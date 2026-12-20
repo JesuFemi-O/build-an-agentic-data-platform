@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+!.env.example
+.dlt/secrets.toml
+*.secrets.toml
+
+# Local data (raw emails live here, never in the image)
+data/
+*.duckdb*
+*.eml
+!tests/fixtures/**/*.eml
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Git and agent files
+.git/
+.claude/worktrees/
+.agents/
