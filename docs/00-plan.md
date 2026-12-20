@@ -210,7 +210,12 @@ analytics                 ← written only by dbt
   └─ marts                  what humans and agents are allowed to read
 ```
 
-Locally this is the same layout, just inside one `dev.duckdb` file (`raw` and `analytics` as schemas, or two attached files).
+So `raw` and `analytics` are **databases**, and `staging`, `intermediate` and `marts` are **schemas** inside `analytics`. Why two databases and not one?
+
+- **Different writers.** dlt owns `raw`, dbt owns `analytics`. Each can be dropped and rebuilt on its own (rebuilding `analytics` from `raw` is exactly what C3 "replay without re-ingest" means).
+- **Sharing is per database.** A MotherDuck share is created `FROM` one database, then narrowed with a pattern. So the reader only ever gets `CREATE SHARE marts_share FROM analytics (INCLUDE_PATTERN 'marts.*', ACCESS RESTRICTED)`, and `raw` is never in any share.
+
+Locally we mirror this with **two files**, `data/raw.duckdb` and `data/analytics.duckdb`, attached under the same names. A dbt model then says `raw.inbox.emails` in dev and in prod, so nothing changes between environments except the connection.
 
 ### 5.3 Why layers at all?
 
@@ -292,7 +297,7 @@ build-an-agentic-data-platform/
 
 - A **service account** is a non-human user. The free Lite plan allows **two**, which is exactly why we have two. In a bigger setup we would split `svc_ingest` from `svc_transform`.
 - Tokens come in two kinds: **read/write**, and **read scaling** (read-only, routed to separate compute). Agents and apps only ever get read scaling tokens.
-- A token can reach every database its account can reach. So the real boundary is the account: `svc_pipeline` *owns* `raw` and `analytics`, and `svc_reader` only receives a **share** of the `marts` schema. It can't see raw email bodies even if someone asks an agent nicely.
+- A token can reach every database its account can reach. So the real boundary is the account: `svc_pipeline` *owns* `raw` and `analytics`, and `svc_reader` only receives a **share** of the `marts` schema (`INCLUDE_PATTERN 'marts.*'`, see 5.2). One catch for later: shares with patterns don't work on DuckLake databases, which matters if we pick up C17. It can't see raw email bodies even if someone asks an agent nicely.
 - Grants and shares live as SQL in `warehouse/` so they are reviewed in pull requests like everything else.
 
 ### 8.3 Locally
@@ -466,7 +471,7 @@ Each milestone ends with something you can show, and a teaching note in `docs/`.
 ## Sources
 
 - MotherDuck: [Manage Dives as code](https://motherduck.com/docs/key-tasks/dives/managing-dives-as-code/), [Dashboards as code blog](https://motherduck.com/blog/dashboards-as-code-dives/), [Blueprints repo](https://github.com/motherduckdb/motherduck-blueprints)
-- MotherDuck: [Service accounts](https://motherduck.com/docs/key-tasks/service-accounts-guide/create-and-configure-service-accounts/), [Read scaling](https://motherduck.com/docs/key-tasks/authenticating-and-connecting-to-motherduck/read-scaling/), [Read-only access for AI](https://motherduck.com/docs/key-tasks/ai-and-motherduck/securing-read-only-access/)
+- MotherDuck: [CREATE SHARE](https://motherduck.com/docs/sql-reference/motherduck-sql-reference/create-share/), [Service accounts](https://motherduck.com/docs/key-tasks/service-accounts-guide/create-and-configure-service-accounts/), [Read scaling](https://motherduck.com/docs/key-tasks/authenticating-and-connecting-to-motherduck/read-scaling/), [Read-only access for AI](https://motherduck.com/docs/key-tasks/ai-and-motherduck/securing-read-only-access/)
 - MotherDuck: [Flights](https://motherduck.com/docs/key-tasks/flights/), [Run a dlt pipeline as a Flight](https://motherduck.com/docs/cookbook/flight-dlt-ingest/), [Pricing](https://motherduck.com/product/pricing/)
 - MotherDuck: [dbt integration](https://motherduck.com/docs/integrations/transformation/dbt), [dbt dual execution](https://motherduck.com/docs/cookbook/dbt-dual-execution/), [DuckLake](https://motherduck.com/docs/concepts/database-and-storage/ducklake.md)
 - MCP: [mcp-server-motherduck](https://github.com/motherduckdb/mcp-server-motherduck)
