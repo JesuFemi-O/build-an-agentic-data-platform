@@ -32,7 +32,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           EXEMPT: ${{ contains(github.event.pull_request.labels.*.name, 'size:exempt') }}
         run: |
-          gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/files" --paginate --jq '.[].filename' > changed.txt
+          gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/files?per_page=100" --paginate --jq '.[].filename' > changed.txt
           grep -Ev '\.lock$|^tests/fixtures/' changed.txt > counted.txt || true
           count=$(wc -l < counted.txt | tr -d ' ')
           echo "Counted files: ${count} (limit 8)"
