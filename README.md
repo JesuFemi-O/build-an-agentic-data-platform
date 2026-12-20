@@ -1,30 +1,61 @@
 # Build an agentic data platform
 
-A hands-on, beginner-friendly project: build a modern data platform end to end from your own **Uber and Glovo receipt emails**, then put agents, dashboards and a "Wrapped" on top of it. Everything runs on free tiers so you can copy it.
+This project builds a modern data platform end to end from personal **Uber and Glovo receipt emails**. Agents, dashboards and a yearly "Wrapped" sit on top of it. It is written for beginners, and everything runs on free tiers so that you can copy it.
 
-**Stack:** [dlt](https://dlthub.com/docs) for ingestion · Python parsers · [dbt](https://docs.getdbt.com) for modelling · [DuckDB](https://duckdb.org) locally · [MotherDuck](https://motherduck.com) in the cloud · MotherDuck Dives as code · MCP for agents.
+## The vision
 
-## Status
+Apps like Spotify and YouTube give their users a "Wrapped": a short story of their year, made from their own data. This project makes the same thing from food delivery and ride receipts, and shows every step of the platform behind it:
 
-🧭 **Planning done (P0).** Next up: M0, foundations. See the [plan](docs/00-plan.md) for milestones.
+- a **Wrapped** animation and a data app built by an agent,
+- dashboards that are reviewed and previewed as code before they go live,
+- agents that answer questions about the data through MCP, inside clear access rules.
 
-## Start here
+The real goal is to learn how to build, own and run an agentic data platform, and to teach it.
+
+## How it works
+
+```mermaid
+flowchart LR
+  gmail[Gmail inboxes] -->|dlt| raw[(raw)]
+  raw -->|Python parsers| raw
+  raw -->|dbt| analytics[(analytics: staging, intermediate, marts)]
+  analytics --> dives[Dives]
+  analytics --> agents[MCP agents]
+  analytics --> apps[Wrapped and apps]
+```
+
+| Layer | Tool | Job |
+| --- | --- | --- |
+| Ingestion | [dlt](https://dlthub.com/docs) | Load receipt emails from several inboxes into the `raw` database |
+| Parsing | Python | Turn each email into a receipt row, one parser per email template |
+| Modelling | [dbt](https://docs.getdbt.com) | Build clean, tested tables in the `analytics` database |
+| Storage | [DuckDB](https://duckdb.org) locally, [MotherDuck](https://motherduck.com) in the cloud | Same SQL in development and production |
+| Serving | MotherDuck Dives, MCP, apps | Only the `marts` schema is shared, and personal data never reaches it |
+
+## Repository layout
+
+Each folder has its own `README.md` that explains what lives there.
+
+| Folder | Purpose |
+| --- | --- |
+| `ingestion/` | dlt sources, parsers, the pipeline factory and the CLI |
+| `transform/` | The dbt project |
+| `warehouse/` | Access rules as code: MotherDuck shares and grants |
+| `dives/` | Dashboards as code |
+| `flights/` | Pipelines packaged to run on MotherDuck |
+| `docs/` | The plan, teaching notes, decisions and the writing style |
+| `tests/` | Tests and redacted fixtures |
+
+## Learn more
 
 | If you want to… | Read |
 | --- | --- |
-| Understand what we're building and why | [`docs/00-plan.md`](docs/00-plan.md) |
-| See every decision and its reasoning | [`docs/decisions/`](docs/decisions/README.md) |
-| Know the conventions (humans and agents) | [`AGENTS.md`](AGENTS.md) and [`docs/writing-style.md`](docs/writing-style.md) |
-| Work on pipelines with an agent | [`.claude/skills/dlt-pipelines/`](.claude/skills/dlt-pipelines/SKILL.md) |
+| Follow the plan and the teaching notes | [`docs/`](docs/) |
+| See every decision and its reasons | [`docs/decisions/`](docs/decisions/README.md) |
+| Contribute, as a human or an agent | [`AGENTS.md`](AGENTS.md) |
+| See what is in progress | [Milestones](https://github.com/JesuFemi-O/build-an-agentic-data-platform/milestones) |
 
-## Agent setup
-
-Cloning the repo gives coding agents the same setup we use:
-
-- **Claude Code** loads [`CLAUDE.md`](CLAUDE.md), the project's dlt skill, and the dbt and MotherDuck plugins from [`.claude/settings.json`](.claude/settings.json) once you trust the folder.
-- **MCP servers** are in [`.mcp.json`](.mcp.json): a read-only DuckDB server for local data, a read-only MotherDuck server, and the dbt MCP server. Tokens come from environment variables; copy [`.env.example`](.env.example) to `.env`.
-
-No secrets or personal data are ever committed. Raw emails stay in your own local DuckDB files and your own MotherDuck account.
+No secrets or personal data are committed. Raw emails stay in your own local DuckDB files and your own MotherDuck account.
 
 ## Licence
 

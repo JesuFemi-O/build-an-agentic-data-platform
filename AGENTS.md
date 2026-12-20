@@ -70,4 +70,6 @@ tests/       tests and redacted fixtures
 
 ## Docs
 
+- The root `README.md` holds the vision, the high-level design, the layout and the licence only. Never add status or progress to it ([ADR 0024](docs/decisions/platform/0024-stable-readmes.md)). Progress lives in GitHub milestones.
+- Each top-level folder has a `README.md`: what lives here, how it is organised, where to start.
 - Teaching notes are `docs/NN-topic.md`, one per phase, written for beginners. Each ends with **What you learned** and **Try it yourself**.
