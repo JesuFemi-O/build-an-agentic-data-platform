@@ -1,6 +1,6 @@
 # 00 · The plan: building an agentic data platform from your food and ride receipts
 
-> **Status:** planning agreed on 2026-12-20, except the reporting currency (D8). We agreed on three things before building: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support)). Decisions are in [section 14](#14-decisions) and milestones in [section 15](#15-milestones).
+> **Status:** planning agreed on 2026-12-20. We agreed on three things before building: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support)). Decisions are in [section 14](#14-decisions) and milestones in [section 15](#15-milestones).
 > **Audience:** beginners, and anyone who has never owned a data platform from end to end.
 > **Time budget:** 8 to 12 hours to a working platform, then careful extensions.
 
@@ -165,7 +165,8 @@ Most receipts are in Nigerian naira (NGN), with some Uber trips in GBP, MXN and 
 
 1. **Never overwrite the original.** Every order keeps `amount` and `currency` exactly as the receipt said.
 2. **Convert once, in one place.** An `intermediate` model joins each order to the exchange rate *on the day of the order* and adds `amount_reporting`. Using today's rate for a 2023 order would be wrong, especially for NGN, which has moved a lot.
-3. **Rates are data too.** They go in a dated `fx_rates` table with their source, loaded by a small dlt pipeline (or a dbt seed to start). Free rate feeds often don't cover NGN, so the source is part of decision D8.
+3. **The reporting currency is NGN**, since most spending is in naira. Some foreign Uber trips may have been charged in NGN rather than GBP, MXN or CAD, so parsers record the currency the receipt actually shows (and both, if it shows a local fare and a charged amount). Only amounts not already in NGN get converted.
+4. **Rates are data too.** They go in a dated `fx_rates` table with their source, loaded by a small dlt pipeline (or a dbt seed to start). Free rate feeds often don't cover NGN, so the source is part of decision D8.
 
 ### 4.6 Privacy, because this repo is public
 
@@ -483,7 +484,7 @@ All agreed on 2026-12-20 unless marked. Each one becomes an ADR in `docs/decisio
 | D5 | dbt flavour | dbt-core + dbt-duckdb | modelling |
 | D6 | Scheduling | GitHub Actions cron; a Flight run on demand as the MotherDuck demo | orchestration |
 | D7 | Public sample data | Later (C21). CI uses redacted fixtures and dbt unit tests | platform |
-| D8 | Currencies | Keep the original amount on every row, convert once in `intermediate` at the order-day rate, rates in a dated `fx_rates` table. 🟡 **Still open:** NGN or GBP as the reporting currency, and which free FX source covers NGN | modelling |
+| D8 | Currencies | Keep the original amount on every row, convert once in `intermediate` at the order-day rate, rates in a dated `fx_rates` table. Reporting currency is **NGN**. Parsers record the currency each receipt actually shows, because some foreign trips may have been charged in NGN. 🟡 **Still to check:** which free FX source covers NGN (during M2) | modelling |
 | D9 | Agent setup in the repo | Commit `.mcp.json`, plugin list and `CLAUDE.md`, versions pinned, no secrets | agents |
 | D10 | Capabilities | C1 to C15 must; C16 to C21 later | platform |
 | D11 | Conventions | Section 13 as written | platform |
