@@ -1,0 +1,72 @@
+---
+name: dlt-pipelines
+description: How this repo builds, runs and debugs dlt pipelines (open-source dlt only). Use for any work under ingestion/ - adding or changing a source, resource, parser or destination, running or backfilling a pipeline, reading the run ledger, or debugging incremental state.
+---
+
+# dlt pipelines in this repo
+
+We use **open-source dlt** (Apache 2.0). Do not use the dltHub AI Harness, `dlt[hub]` or the `dlthub` CLI: their licence only covers dltHub's paid services ([ADR 0018](../../../docs/decisions/agents/0018-agent-kits-and-own-dlt-skill.md)). For dlt API details, read `https://dlthub.com/docs/llms.txt` and follow links from there instead of guessing.
+
+## The model: four objects, joined at run time
+
+See [ADR 0009](../../../docs/decisions/ingestion/0009-runtime-pipeline-factory.md).
+
+| Object | Where | Rule |
+| --- | --- | --- |
+| **Source** | `ingestion/sources/<name>/__init__.py`, a `@dlt.source` function | Registered in the one registry dict. Knows nothing about destinations. |
+| **Resource** | Same module as its source | Named as a noun (`emails`, `parsed_receipts`). `write_disposition="merge"` with a stable `primary_key`. |
+| **Source instance** | `config.toml` section, e.g. `[sources.inbox.personal]` | Created with `source.clone(section="personal")`. One per inbox. Instance ids are aliases, never email addresses. |
+| **Destination** | Named destination in toml, e.g. `[destination.raw_dev] destination_type = "duckdb"` | Code refers to it only by name (`raw_dev`, `raw_prod`). |
+| **Pipeline** | Built by the factory | Name is always `{source}__{instance}__{destination}`. Never call `dlt.pipeline()` yourself. |
+
+Why the pipeline name matters: dlt keeps incremental state (cursors like the last IMAP UID) under the pipeline name, in the pipeline's working folder and in the destination. Rename a pipeline and dlt starts from scratch. The factory derives the name so it can't drift, and dev and prod never share state.
+
+## Running things
+
+Use the CLI, not ad-hoc scripts (the CLI name is a placeholder until M1; `dp` below):
+
+```bash
+uv run dp sources                                          # what's registered
+uv run dp run inbox --instance personal --dest raw_dev     # one inbox, local
+uv run dp run inbox --instance all --dest raw_dev          # every configured inbox
+uv run dp run inbox --instance personal --dest raw_dev --resources emails --since 2024-01-01   # backfill
+uv run dp runs --last 10                                   # the run ledger (_ops.runs)
+```
+
+Never pass `--dest raw_prod` unless the task explicitly says prod.
+
+## Adding a source
+
+1. Create `ingestion/sources/<name>/__init__.py` with a `@dlt.source` function whose resources yield dicts.
+2. Credentials are function arguments defaulting to `dlt.secrets.value`; settings default to `dlt.config.value`. Never read env vars or files directly.
+3. Add one line to the registry.
+4. Add a config section to `.dlt/config.toml` and the secret names (fake values) to `.env.example`.
+5. Test it against `raw_dev`, then write a fixture-based test.
+
+## Adding a receipt template (parser)
+
+1. Save a **hand-redacted** example email to `tests/fixtures/<sender>/<template-version>.eml`. Remove names, addresses, phone numbers, card digits and tracking links.
+2. Write or extend a pure function `parse(html: str) -> Receipt` in `ingestion/parsers/<sender>.py`. No I/O, no network.
+3. Add a test that parses the fixture and checks every field.
+4. Route the sender to the parser in the parser registry. Emails that no parser handles, or that raise, go to the failure table with the error, never dropped.
+
+## Incremental loading and keys (inbox source)
+
+- Emails are keyed on `(inbox_id, message_id)`, using the `Message-ID` header. IMAP UIDs are only unique inside one mailbox, so they're for the cursor, not the key.
+- The cursor is the IMAP UID, valid only while the mailbox's `UIDVALIDITY` is unchanged. If it changes, do a full reload of that instance.
+- Search Gmail with `X-GM-RAW` (e.g. `from:uber.com OR from:glovoapp.com`) in `[Gmail]/All Mail`.
+- Store the raw RFC 822 message plus `text_html` and `text_plain`, each decoded with its part's charset.
+
+## Debugging checklist
+
+- **Everything reloaded unexpectedly** → the pipeline name changed, or the local pipeline folder was deleted and the destination state was not restored. Check the name the factory printed.
+- **Duplicate rows** → missing or unstable `primary_key`, or `write_disposition` isn't `merge`.
+- **Missing emails** → wrong folder (`INBOX` vs `[Gmail]/All Mail`), sender not in the search, or `--since` too recent.
+- **Garbled ₦ or £** → a part was decoded with the wrong charset.
+- **Schema surprises** → inspect with `uv run dlt pipeline <name> info` and `uv run dlt pipeline <name> schema`.
+
+## Never
+
+- Print, log or commit credentials or raw email content.
+- Hard-code a destination inside a source.
+- Change the pipeline naming scheme without an ADR.
