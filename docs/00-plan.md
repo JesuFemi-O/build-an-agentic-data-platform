@@ -99,7 +99,7 @@ There are two ways to read Gmail from code:
 1. **IMAP with an app password.** IMAP is the old, universal "read my mailbox" protocol. dlt ships a ready-made **inbox source** for it (`dlt init inbox duckdb`), built on Python's `imaplib`, with filters for sender and date. A Gmail *app password* is a 16-character password that only works for this one purpose. It needs 2-step verification switched on.
 2. **The Gmail API with OAuth.** More modern and more locked down, but it means creating a Google Cloud project and a consent screen, which is a lot of setup for a beginner.
 
-**Recommendation:** IMAP first. It works with any provider (Gmail, Outlook, iCloud), the dlt source already exists, and readers can follow along in ten minutes. Google is pushing people toward OAuth, and Workspace accounts have already lost basic passwords, so we will write the code so the "how do I log in" part can be swapped later. 🟡 *Decision D1.*
+**Recommendation:** IMAP first. It works with any provider (Gmail, Outlook, iCloud), the dlt source already exists, and readers can follow along in ten minutes. Google is pushing people toward OAuth, and Workspace accounts have already lost basic passwords, so we will write the code so the "how do I log in" part can be swapped later. All of our inboxes are personal Gmail accounts, so each one needs 2-step verification and its own app password. 🟡 *Decision D1.*
 
 ### 4.2 Two or three inboxes
 
@@ -134,7 +134,15 @@ The pipeline does **not** try to understand the emails. It saves sender, subject
 
 Parsing itself can happen in two places. Simple fields (total, currency, date) are easy with SQL and regex in dbt. Messy HTML (line items in a Glovo order) is easier in Python. **Plan:** a small Python parser package, run as a dlt *transformer* right after extraction, writing to `raw.parsed_receipts`, with unit tests against fake (synthetic) sample emails stored in the repo. dbt then takes over for typing, cleaning, and modelling. 🟡 *Decision D2.*
 
-### 4.5 Privacy, because this repo is public
+### 4.5 Currencies
+
+Most receipts are in Nigerian naira (NGN), with some Uber trips in GBP, MXN and CAD. Three rules keep this honest:
+
+1. **Never overwrite the original.** Every order keeps `amount` and `currency` exactly as the receipt said.
+2. **Convert once, in one place.** An `intermediate` model joins each order to the exchange rate *on the day of the order* and adds `amount_reporting`. Using today's rate for a 2023 order would be wrong, especially for NGN, which has moved a lot.
+3. **Rates are data too.** They go in a dated `fx_rates` table with their source, loaded by a small dlt pipeline (or a dbt seed to start). Free rate feeds often don't cover NGN, so the source is part of decision D8.
+
+### 4.6 Privacy, because this repo is public
 
 | What | Where it lives | Public? |
 | --- | --- | --- |
@@ -200,7 +208,7 @@ We use a **star schema**: a few *fact* tables (things that happened, with number
 
 | Model | Grain (one row is…) | Key columns |
 | --- | --- | --- |
-| `fct_orders` | one Uber trip, Uber Eats order, or Glovo order | `order_id`, `service` (ride / eats / glovo), `ordered_at`, `amount`, `currency`, `amount_eur`, `merchant_id`, `city_id`, `inbox_id` |
+| `fct_orders` | one Uber trip, Uber Eats order, or Glovo order | `order_id`, `service` (ride / eats / glovo), `ordered_at`, `amount`, `currency`, `amount_reporting`, `fx_rate`, `merchant_id`, `city_id`, `inbox_id` |
 | `fct_order_items` | one item in a food order | `order_id`, `item_name`, `quantity`, `price` |
 | `dim_merchant` | one restaurant or shop | `merchant_id`, `name`, `cuisine` (derived) |
 | `dim_city` | one city | `city_id`, `name`, `country` |
@@ -376,14 +384,14 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 
 | # | Decision | Options | Recommendation |
 | --- | --- | --- | --- |
-| D1 | How to log in to inboxes | IMAP + app password · Gmail API + OAuth | IMAP now, keep login swappable. Are all inboxes Gmail? |
+| D1 | How to log in to inboxes (all Gmail) | IMAP + app password · Gmail API + OAuth | IMAP + app passwords now, keep login swappable |
 | D2 | Where receipts get parsed | Python parsers after extract · SQL/regex in dbt · LLM extraction | Python parsers with tests. LLM extraction as a later "agentic" experiment |
 | D3 | How much location detail to keep | City only · neighbourhood · full addresses hashed | City only in marts |
 | D4 | Dev target | Local DuckDB file · MotherDuck dev database | Local file, MotherDuck for prod |
 | D5 | dbt flavour | dbt-core + dbt-duckdb · dbt v2 / Fusion | dbt-core + dbt-duckdb |
 | D6 | Scheduling on free tiers | GitHub Actions cron · Flights scheduling (card on file) · manual | GitHub Actions cron, Flights demoed on demand |
 | D7 | Public sample data | Ship a synthetic dataset so readers can run it without their inbox · not | Ship it. It also makes CI possible |
-| D8 | Currencies | Which countries and currencies show up in your receipts? | Convert everything to one reporting currency in `intermediate` |
+| D8 | Reporting currency and FX source (receipts are mostly NGN, some Uber in GBP, MXN, CAD) | Report in NGN · in USD or GBP · keep original only. FX from a free API that covers NGN (to verify: fawazahmed0 currency-api, open.er-api.com) or a hand-loaded dbt seed | Keep the original amount on every row, add one reporting currency in `intermediate`, rates in a dated `fx_rates` table. Pick NGN or GBP based on the story the Wrapped tells |
 | D9 | Ship the agent setup in the repo | Commit `.mcp.json`, plugin list, `CLAUDE.md` · leave it to each reader | Commit it, no secrets, versions pinned |
 | D10 | Capabilities | Which of C1 to C19 are must, later, or dropped | As marked in section 2.1 |
 | D11 | Conventions | Accept section 13 as is, or change parts | Accept, then record it as the first ADR |
