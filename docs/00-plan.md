@@ -393,7 +393,7 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 **Python and dlt**
 - ✅ *Agreed 2026-12-20:* Python 3.12, managed with **uv** (`pyproject.toml`, `uv.lock` committed).
 - ✅ *Agreed 2026-12-20:* **ruff** for linting and formatting, **pytest** for tests, type hints on public functions.
-- One dlt pipeline per source family (`inbox`), resources named as nouns (`emails`, `parsed_receipts`), `write_disposition="merge"` keyed on the email's message id so re-runs never duplicate.
+- 🟡 *Under discussion, see 13.1:* sources, destinations and pipelines are separate objects, put together at run time by a CLI. Resources are named as nouns (`emails`, `parsed_receipts`) and use `write_disposition="merge"` on a stable key, so re-runs never duplicate.
 - ✅ *Agreed 2026-12-20:* `config.toml` is committed, `secrets.toml` and `.env` never are. A `.env.example` lists every variable with a fake value.
 - ✅ *Agreed 2026-12-20:* Parsers are pure functions (`html -> Receipt`) with a fixture test for every template version we meet.
 
@@ -415,6 +415,45 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 **Docs**
 - One file per phase, `docs/NN-topic.md`, each ending with "What you learned" and "Try it yourself", so they can become video scripts later.
 
+### 13.1 Pipeline design: sources, destinations and pipelines assembled at run time (draft)
+
+dlt already has the three objects we want. We keep them apart in the code and only join them when a run starts:
+
+| Object | What it is in dlt | Where it lives | Example |
+| --- | --- | --- | --- |
+| **Source** | A `@dlt.source` function that returns resources | `ingestion/sources/<name>/` | `inbox` |
+| **Resource** | One stream of rows inside a source | Same module as its source | `emails`, `parsed_receipts` |
+| **Source instance** | The same source with its own config section (dlt's `source.clone(section=...)`) | `config.toml` | `inbox.personal`, `inbox.old` |
+| **Destination** | A *named destination* whose type and credentials come from config, not code | `config.toml` + `secrets.toml` | `raw_dev` (DuckDB file), `raw_prod` (MotherDuck) |
+| **Pipeline** | `dlt.pipeline(...)`: runs a source into a destination and keeps the state | Built by the factory, never written by hand | `inbox__personal__raw_prod` |
+
+**The factory** is one small module (about 100 lines) that:
+
+1. Looks the source up in a **registry** (a plain dict: `{"inbox": inbox_source}`, so a beginner can read it in one glance).
+2. Clones it for the instance (`--instance personal`) and picks resources (`--resources emails`).
+3. Resolves the named destination (`--dest raw_prod`).
+4. Builds the pipeline with a **derived, stable name**: `{source}__{instance}__{destination}`.
+5. Runs it and writes a row to the **run ledger** (C13): when, how long, rows per table, status.
+
+Why the name matters: dlt stores incremental state (like "last email UID seen") under the pipeline name. If the name changes between runs, dlt thinks it's a new pipeline and reloads everything. Deriving it from the three parts makes that impossible to get wrong, and it keeps dev and prod state apart.
+
+**The CLI** is a thin layer over the factory:
+
+```bash
+dp sources                                   # list registered sources and resources
+dp run inbox --instance personal --dest raw_dev
+dp run inbox --instance all --dest raw_prod  # every configured inbox
+dp run inbox --instance personal --dest raw_dev --resources emails --since 2024-01-01   # backfill (C2)
+dp runs --last 10                            # read the run ledger
+```
+
+The same factory function is what GitHub Actions calls on a schedule and what a MotherDuck Flight calls later, so there is only one way to run a pipeline. Adding a new source (C15) means writing one module and adding one line to the registry.
+
+Open points: 🟡 *Decision D15*
+- CLI name (`dp` is a placeholder) and library: **Typer** (type hints become CLI options, good for teaching) or plain `argparse` (no dependency).
+- Registry as an explicit dict (simplest, recommended) or auto-discovered via Python entry points (more "plugin-like", more magic).
+- Where the ledger lives: a `_ops.runs` table next to the data in each destination (recommended), or one central place.
+
 ## 14. Open decisions
 
 | # | Decision | Options | Recommendation |
@@ -433,6 +472,7 @@ Conventions are agreements that make the repo feel like one person wrote it. The
 | D12 | Semantic layer | dbt MetricFlow · MotherDuck Guides · Boring Semantic Layer · Cube/Rill/Malloy/Wren · none yet | MetricFlow + Guides, Boring Semantic Layer as phase 2 |
 | D13 | Agent evals | Write Q&A evals early · add later · skip | Early, about 10 questions, checked by hand |
 | D14 | Inbox connector | Use dlt's inbox source as is · start from its copied code and fix it · write our own from scratch · switch to the Gmail API | Start from the copied code and fix it (HTML bodies, cross-inbox keys, Gmail search, All Mail) |
+| D15 | Pipeline factory and CLI | Typer or argparse · registry as dict or entry points · ledger per destination or central | Typer, explicit dict, `_ops.runs` in each destination |
 
 ## 15. Milestones (provisional)
 
@@ -442,7 +482,7 @@ Each milestone ends with something you can show, and a teaching note in `docs/`.
 
 | # | Milestone | Done when | Est. |
 | --- | --- | --- | --- |
-| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D14 answered | outside the build budget |
+| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D15 answered | outside the build budget |
 | M0 | **Foundations**: repo, uv, Makefile, Docker, MotherDuck account, two service accounts, secrets set up | `make check` passes, `.gitignore` blocks secrets | 1h |
 | M1 | **Ingest**: dlt inbox pipeline over all inboxes, incremental, to local DuckDB | `raw.inbox_emails` has every Uber and Glovo email, second run loads only new ones | 1.5–2h |
 | M2 | **Parse**: Uber (rides + Eats) and Glovo parsers with fixture tests | `raw.parsed_receipts` covers 95%+ of emails, failures listed in a table | 2–2.5h |
