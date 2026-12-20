@@ -35,4 +35,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0023](platform/0023-issues-first-workflow.md) | Every PR links an issue, and no PR closes without a comment | platform | accepted | — |
 | [0024](platform/0024-stable-readmes.md) | The root README is stable, and folder READMEs have one fixed purpose | platform | accepted | — |
 | [0025](agents/0025-agent-team.md) | A team of project agents does the build work, and a human merges | agents | accepted | — |
-| [0026](platform/0026-file-length-limits.md) | File length limits, and tests that enforce file and PR size | platform | proposed | — |
+| [0026](platform/0026-file-length-limits.md) | File length limits, and tests that enforce file and PR size | platform | accepted | — |

@@ -1,7 +1,7 @@
 ---
 id: "0026"
 title: File length limits, and tests that enforce file and PR size
-status: proposed
+status: accepted
 date: 2026-12-20
 domain: platform
 supersedes: null
