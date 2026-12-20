@@ -1,0 +1,424 @@
+# 00 · The plan: building an agentic data platform from your food and ride receipts
+
+> **Status:** planning. Nothing gets built until we agree on three things: the agent toolkit ([section 12](#12-the-agent-toolkit-official-skills-plugins-and-mcp-servers)), the coding conventions ([section 13](#13-coding-conventions-draft)), and the capabilities the platform must support ([section 2.1](#21-the-capabilities-our-platform-must-support-draft)). Decisions marked 🟡 are open ([section 14](#14-open-decisions)). The milestones in [section 15](#15-milestones-provisional) are provisional until then.
+> **Audience:** beginners, and anyone who has never owned a data platform from end to end.
+> **Time budget:** 8 to 12 hours to a working platform, then careful extensions.
+
+---
+
+## 1. What we are building, in one paragraph
+
+Every Uber ride and every Glovo order sends you a receipt email. Those emails are data: when, where, how much, from which restaurant, with which driver, in which city. We will pull those emails from two or three inboxes, turn them into clean tables, store them in a warehouse, and build things on top: a version-controlled dashboard (a MotherDuck **Dive**), a "Wrapped" style animated video like Spotify Wrapped, and a data app that Claude designs and builds on its own. Along the way, AI agents will talk to the data through **MCP** (Model Context Protocol), which is the "agentic" part.
+
+Everything runs on free tiers, so anyone can copy the repo and try it with their own inbox.
+
+## 2. What "owning a data platform" actually means
+
+A lot of people have used a data warehouse. Far fewer have *owned* one. Owning it means you are responsible for every one of these questions:
+
+| Question | Where we answer it |
+| --- | --- |
+| Where does the data come from, and how do we get it? | Ingestion with **dlt** ([section 4](#4-ingestion-getting-the-emails-out)) |
+| Where does it live, and how is it organised? | **DuckDB** locally, **MotherDuck** in the cloud ([section 5](#5-storage-and-layers)) |
+| How does raw data become something trustworthy? | Modelling and tests with **dbt** ([section 6](#6-modelling-with-dbt)) |
+| Who and what is allowed to read or change it? | Roles and tokens ([section 8](#8-access-control-rbac)) |
+| How does it run without me pressing buttons? | Orchestration ([section 9](#9-where-pipelines-run)) |
+| How do changes get reviewed before they reach people? | Git, CI, and previews ([section 10](#10-dashboards-as-code-dives-with-review-and-preview)) |
+| How do humans and agents use it? | Dives, MCP, and apps ([section 11](#11-agents-and-mcp)) |
+
+The tools are the easy part. The habit of answering those questions on purpose is the skill.
+
+### 2.1 The capabilities our platform must support (draft)
+
+A *capability* is something the platform can do for you, stated without naming a tool. We agree on these first, then pick tools and milestones that deliver them. **This list is a proposal: mark each one must, later, or drop.**
+
+| # | Capability | What it means in practice | Proposed |
+| --- | --- | --- | --- |
+| C1 | **Multi-inbox ingestion** | Pull receipts from 2 to 3 inboxes, tagged by inbox alias | Must |
+| C2 | **Incremental loads and backfill** | Daily runs fetch only new mail; one command re-fetches a date range | Must |
+| C3 | **Replay without re-ingest** | Fix a parser, re-run transforms, history is corrected. Raw is never edited | Must |
+| C4 | **Dev and prod environments** | Same code, one switch between local DuckDB and MotherDuck | Must |
+| C5 | **Tested, documented models** | Every model has a description, a grain, and key tests; docs and lineage are generated | Must |
+| C6 | **Data quality that fails loudly** | Freshness checks, parser failure table, a red CI run when tests break | Must |
+| C7 | **PII stays private** | Raw email bodies and personal details never reach marts, shares, git, or chat | Must |
+| C8 | **Least-privilege access per tool** | Each tool and agent has its own identity and the smallest scope it needs, defined as code | Must |
+| C9 | **Dashboards as code** | Dives live in git, PRs get a preview link, merge publishes | Must |
+| C10 | **Agent access through MCP** | Agents can explore and answer questions from marts, read-only | Must |
+| C11 | **Runs on a schedule, on free tiers** | Something refreshes the data daily without a laptop being open | Must |
+| C12 | **One-command run, anyone can try it** | `make all` or `docker compose up`, plus a synthetic dataset so readers don't need your inbox | Must |
+| C13 | **Run observability** | A ledger of every run: when, how long, rows loaded, failures | Should |
+| C14 | **CI on every pull request** | Lint, unit tests for parsers, `dbt build` on sample data | Should |
+| C15 | **Plug-in pattern for new sources** | Adding a new sender (Bolt, a bank alert) means one parser and one staging model | Should |
+| C16 | **Metric definitions agents can trust** | "Total spent" is defined once (semantic layer or a metrics mart), so agents and dashboards agree | Later |
+| C17 | **Open table format** | Store marts in DuckLake | Later |
+| C18 | **LLM-assisted parsing** | An agent drafts parsers for new templates, tested against fixtures | Later |
+| C19 | **Usage and cost guardrails** | Track MotherDuck compute so we stay inside the free tier | Later |
+
+## 3. The architecture at a glance
+
+```mermaid
+flowchart LR
+    subgraph Sources
+        A1[Inbox 1]
+        A2[Inbox 2]
+        A3[Inbox 3]
+    end
+
+    subgraph Ingestion["Ingestion (dlt, Python)"]
+        B[IMAP reader<br/>filter Uber + Glovo senders]
+    end
+
+    subgraph Warehouse["Warehouse (DuckDB dev / MotherDuck prod)"]
+        R[(raw<br/>emails as loaded)]
+        S[(staging<br/>parsed + typed)]
+        I[(intermediate<br/>joined + cleaned)]
+        M[(marts<br/>facts, dims, wrapped)]
+    end
+
+    subgraph Consumers
+        D[Dives dashboard<br/>as code]
+        W[Wrapped video]
+        APP[Claude-built data app]
+        AG[Agents via MCP]
+    end
+
+    A1 & A2 & A3 --> B --> R
+    R -- dbt --> S -- dbt --> I -- dbt --> M
+    M --> D & W & APP & AG
+```
+
+Read it left to right: emails come in, dlt lands them untouched in `raw`, dbt refines them step by step, and everything people or agents see reads only from `marts`.
+
+## 4. Ingestion: getting the emails out
+
+### 4.1 How we read an inbox
+
+There are two ways to read Gmail from code:
+
+1. **IMAP with an app password.** IMAP is the old, universal "read my mailbox" protocol. dlt ships a ready-made **inbox source** for it (`dlt init inbox duckdb`), built on Python's `imaplib`, with filters for sender and date. A Gmail *app password* is a 16-character password that only works for this one purpose. It needs 2-step verification switched on.
+2. **The Gmail API with OAuth.** More modern and more locked down, but it means creating a Google Cloud project and a consent screen, which is a lot of setup for a beginner.
+
+**Recommendation:** IMAP first. It works with any provider (Gmail, Outlook, iCloud), the dlt source already exists, and readers can follow along in ten minutes. Google is pushing people toward OAuth, and Workspace accounts have already lost basic passwords, so we will write the code so the "how do I log in" part can be swapped later. 🟡 *Decision D1.*
+
+### 4.2 Two or three inboxes
+
+Each inbox becomes its own named config block. The pipeline loops over them and tags every row with an `inbox_id` (a short alias like `personal`, `work`, never the email address). Same code, different credentials:
+
+```toml
+# .dlt/secrets.toml  (never committed)
+[sources.inboxes.personal]
+host = "imap.gmail.com"
+email_account = "..."
+password = "app-password-here"
+
+[sources.inboxes.old]
+host = "imap.gmail.com"
+email_account = "..."
+password = "..."
+```
+
+### 4.3 What dlt gives us for free
+
+- **Incremental loading.** dlt remembers the last message it saw (by date or UID), so the second run only fetches new emails.
+- **Schema inference and evolution.** If a new field appears, dlt adds a column instead of crashing.
+- **Load metadata.** Every row gets a `_dlt_load_id`, so we can always trace a number back to the run that produced it.
+- **Destinations.** The same pipeline writes to a local DuckDB file or to MotherDuck by changing one setting.
+
+### 4.4 Extract now, parse later
+
+The pipeline does **not** try to understand the emails. It saves sender, subject, date, message id, inbox alias, and the raw HTML or text body. Parsing happens later, which means:
+
+- When a parser has a bug, we fix it and re-run dbt. We never have to re-download years of email.
+- When Uber changes its receipt template (it will), old and new formats sit side by side in `raw`, and we handle both.
+
+Parsing itself can happen in two places. Simple fields (total, currency, date) are easy with SQL and regex in dbt. Messy HTML (line items in a Glovo order) is easier in Python. **Plan:** a small Python parser package, run as a dlt *transformer* right after extraction, writing to `raw.parsed_receipts`, with unit tests against fake (synthetic) sample emails stored in the repo. dbt then takes over for typing, cleaning, and modelling. 🟡 *Decision D2.*
+
+### 4.5 Privacy, because this repo is public
+
+| What | Where it lives | Public? |
+| --- | --- | --- |
+| Code, dbt models, docs, Dive source | GitHub | Yes |
+| Synthetic sample emails for tests | GitHub (`tests/fixtures/`) | Yes |
+| Credentials | `.dlt/secrets.toml`, `.env`, GitHub secrets | Never |
+| Raw email bodies | Your private DuckDB file and MotherDuck `raw` database | Never |
+| Aggregated marts used by the Dive, video, app | MotherDuck `analytics`, shared read-only | Only what you choose |
+
+We also strip or hash personal bits (driver names, exact home address, phone numbers) in staging, so even the marts don't hold them. 🟡 *Decision D3* covers how much location detail you are happy to keep.
+
+## 5. Storage and layers
+
+### 5.1 DuckDB vs MotherDuck, and dev vs prod
+
+**DuckDB** is a database that runs inside your Python process and stores everything in one file. No server, nothing to install beyond `pip`. **MotherDuck** is DuckDB in the cloud: the same SQL, but your data is reachable from anywhere, shareable, and comes with Dives, Flights, roles, and an MCP server.
+
+The usual pattern, and the one we recommend:
+
+| Environment | Where | Why |
+| --- | --- | --- |
+| **dev** | `data/dev.duckdb` on your laptop | Free, fast, offline, can be deleted and rebuilt in seconds |
+| **prod** | MotherDuck databases `raw` and `analytics` | Always on, shareable, what the Dive and agents read |
+
+Both dlt and dbt switch between them with one setting (dlt: `destination`, dbt: `--target dev|prod`). The cost of this split is that a few MotherDuck-only features (shares, Dives, Flights) can only be tested in prod. The alternative is a MotherDuck `analytics_dev` database, which is closer to prod but uses your 10 free compute hours. 🟡 *Decision D4.*
+
+### 5.2 Databases and schemas
+
+A *database* is a top-level container. A *schema* is a folder of tables inside it. We split by **who is allowed to touch it**, because that's what makes access control simple later:
+
+```
+raw                       ← written only by dlt
+  ├─ inbox_emails           one row per email, untouched
+  ├─ parsed_receipts        output of the Python parsers
+  └─ _dlt_loads, ...        dlt's own bookkeeping
+
+analytics                 ← written only by dbt
+  ├─ staging                1:1 with raw tables, renamed, typed, PII removed
+  ├─ intermediate           business logic: dedupe, currency, joins
+  └─ marts                  what humans and agents are allowed to read
+```
+
+Locally this is the same layout, just inside one `dev.duckdb` file (`raw` and `analytics` as schemas, or two attached files).
+
+### 5.3 Why layers at all?
+
+Each layer has a single job, so when a number looks wrong you know where to look:
+
+- **raw** answers "what did the source say?" It is never edited.
+- **staging** answers "what does each field mean?" (names, types, units).
+- **intermediate** answers "how do we combine things?" (one order across several emails, refunds, currency).
+- **marts** answer business questions ("how much did I spend on food in March?").
+
+This is often called a *medallion* (bronze, silver, gold) architecture. The names differ, the idea is the same.
+
+## 6. Modelling with dbt
+
+### 6.1 Choosing a schema shape
+
+We use a **star schema**: a few *fact* tables (things that happened, with numbers) surrounded by *dimension* tables (the who, what, where, used to slice the facts). It is the most taught and most tool-friendly shape, and it maps cleanly to the questions a Wrapped asks.
+
+**The grain** is the single most important modelling decision: "what does one row mean?" Ours:
+
+| Model | Grain (one row is…) | Key columns |
+| --- | --- | --- |
+| `fct_orders` | one Uber trip, Uber Eats order, or Glovo order | `order_id`, `service` (ride / eats / glovo), `ordered_at`, `amount`, `currency`, `amount_eur`, `merchant_id`, `city_id`, `inbox_id` |
+| `fct_order_items` | one item in a food order | `order_id`, `item_name`, `quantity`, `price` |
+| `dim_merchant` | one restaurant or shop | `merchant_id`, `name`, `cuisine` (derived) |
+| `dim_city` | one city | `city_id`, `name`, `country` |
+| `dim_date` | one calendar day | `date`, `weekday`, `is_weekend`, `month`, `year` |
+| `mart_wrapped_<year>` | one row per metric | top merchant, total spent, longest streak, late-night orders, … |
+
+The Wrapped mart is deliberately simple: a tall table of `metric_name, metric_value, rank, detail`, so the video, the Dive, and the app all read the same numbers.
+
+### 6.2 Tests that pay for themselves
+
+- `unique` and `not_null` on every primary key.
+- `accepted_values` on `service` and `currency`.
+- `relationships` from facts to dimensions.
+- A custom test: no order with `amount <= 0` unless it is flagged as a refund.
+- **Source freshness** on `raw.inbox_emails`, so we notice when ingestion silently stops.
+
+### 6.3 Which dbt
+
+`dbt-core` with the `dbt-duckdb` adapter is the mature, well-documented path, and it talks to MotherDuck by setting `path: "md:analytics"`. dbt v2 (Fusion) now ships with a built-in DuckDB adapter, which is newer and faster but has fewer tutorials. **Recommendation:** dbt-core + dbt-duckdb for this course, with a later note on v2. 🟡 *Decision D5.*
+
+## 7. Repo layout
+
+```
+build-an-agentic-data-platform/
+├─ docs/                     ← this plan and the teaching notes, one file per phase
+├─ ingestion/                ← dlt pipelines
+│  ├─ inbox_pipeline.py
+│  ├─ parsers/               ← uber.py, glovo.py (+ tests)
+│  └─ .dlt/config.toml
+├─ transform/                ← dbt project
+│  ├─ models/staging|intermediate|marts
+│  └─ profiles.yml           ← dev = local file, prod = md:
+├─ dives/                    ← Dive source, deployed by CI (Blueprints layout)
+├─ flights/                  ← later: pipelines packaged to run on MotherDuck
+├─ warehouse/                ← SQL for roles, shares, grants (RBAC as code)
+├─ tests/fixtures/           ← synthetic receipt emails
+├─ .github/workflows/        ← CI: lint, dbt build on sample data, Dive previews
+├─ docker-compose.yml        ← "run everything" in one command
+├─ Makefile                  ← make ingest / make transform / make all
+└─ pyproject.toml            ← managed with uv
+```
+
+## 8. Access control (RBAC)
+
+**RBAC** (role-based access control) means you give permissions to *roles*, then give roles to *identities* (people or programs). The rule we follow is **least privilege**: each tool gets only what it needs to do its job.
+
+### 8.1 Who touches the data
+
+| Identity | What it does | Needs |
+| --- | --- | --- |
+| **You** (human, admin) | Everything, by hand, while building | Admin |
+| **svc_pipeline** (service account) | dlt writes `raw`, dbt reads `raw` and writes `analytics` | Read/write token |
+| **svc_reader** (service account) | Dives, MCP for agents, the data app, the video script | Read-only *read scaling* token, and access to `marts` only |
+
+### 8.2 How it maps to MotherDuck
+
+- A **service account** is a non-human user. The free Lite plan allows **two**, which is exactly why we have two. In a bigger setup we would split `svc_ingest` from `svc_transform`.
+- Tokens come in two kinds: **read/write**, and **read scaling** (read-only, routed to separate compute). Agents and apps only ever get read scaling tokens.
+- A token can reach every database its account can reach. So the real boundary is the account: `svc_pipeline` *owns* `raw` and `analytics`, and `svc_reader` only receives a **share** of the `marts` schema. It can't see raw email bodies even if someone asks an agent nicely.
+- Grants and shares live as SQL in `warehouse/` so they are reviewed in pull requests like everything else.
+
+### 8.3 Locally
+
+A DuckDB file has no users or roles: whoever can open the file can do anything. That's fine for dev, and it's a useful teaching moment: *access control is a property of the server, not of SQL*. We still mimic it by opening the file **read-only** for the MCP server and app in dev.
+
+## 9. Where pipelines run
+
+We go in the order you asked for:
+
+**Stage 1: laptop and Docker.** `make all` runs dlt then dbt. `docker compose up` does the same in a container, which proves the pipeline doesn't depend on anything on your machine.
+
+**Stage 2: MotherDuck Flights.** A Flight is a Python program MotherDuck stores, versions, and runs for you, with secrets and run history. dlt pipelines and dbt builds are both documented Flight recipes. Two catches on the free plan, which matter because we promised "free tiers only":
+
+- Flights get **30 minutes of compute per day** and run **on demand** only.
+- **Scheduling needs a credit card on file**, even on the free Lite plan. Flights are also still in *public preview*.
+
+So for a free *schedule* we suggest **GitHub Actions cron** (free for public repos) as the "something runs every morning" layer, and Flights as the "run it inside MotherDuck" layer that we demo by triggering it by hand or from CI. 🟡 *Decision D6.*
+
+## 10. Dashboards as code: Dives with review and preview
+
+A **Dive** is an interactive dashboard in MotherDuck, written as code (React plus SQL), often drafted by an agent. MotherDuck's open-source **Blueprints** template gives us the exact team workflow you described:
+
+1. Edit the Dive on a branch, run `make validate` locally.
+2. Open a pull request. CI deploys a **preview Dive** tagged with the branch name and comments the link on the PR.
+3. A reviewer reads the code *and* clicks the live preview.
+4. Merge to `main`. CI creates or updates the **production Dive**.
+5. Delete the branch. CI removes the preview.
+
+Two gotchas worth teaching: deleting a Dive's files from git does **not** delete the production Dive, and CI needs a `MOTHERDUCK_TOKEN` secret, which should be the `svc_pipeline` token, not your personal one.
+
+## 11. Agents and MCP
+
+**MCP** is a standard plug that lets an AI assistant call tools, such as "run this SQL" or "list tables". We use it in three places:
+
+| Where | Server | Access |
+| --- | --- | --- |
+| Building (you and Claude in your editor) | MotherDuck remote MCP | Your account, read/write while building |
+| Exploring in dev | `mcp-server-motherduck` pointed at `dev.duckdb` | Read-only file |
+| Anything public or automated | `mcp-server-motherduck` with `svc_reader`'s read scaling token, in SaaS mode | Read-only, marts only |
+
+The interesting lesson: **the agent is just another identity**. It gets a role, a token, and a scope, like any other tool in section 8. The dbt MCP server (which lets an agent read model docs and lineage) is a nice stretch goal.
+
+## 12. The agent toolkit: official skills, plugins and MCP servers
+
+We build this *with* coding agents, so the agents need to know the tools as well as we do. Two kinds of help exist, and they work together:
+
+- **Skills** are instructions and know-how an agent loads when a task needs it ("how to write a dbt staging model the dbt Labs way").
+- **MCP servers** are tools an agent can call ("run this query", "list my pipelines").
+
+Every vendor in our stack now publishes an official set. We only use official ones, pin their versions, and read the skill files before trusting them, because a skill is effectively code that steers the agent.
+
+| Tool | Official kit | What's in it | How to install (Claude Code) | We use it for |
+| --- | --- | --- | --- | --- |
+| **dlt** | [dltHub AI Harness](https://dlthub.com/docs/hub/ai-harness/toolkits) | Toolkits of skills and rules, a router skill, and the `dlt-workspace-mcp` server to inspect pipelines, tables, and sources | `uv run dlthub ai init --agent claude` (also on the Claude plugin marketplace) | Writing and debugging the inbox pipeline |
+| **dbt** | [dbt Agent Skills](https://docs.getdbt.com/blog/dbt-agent-skills) | Skills for building models, writing tests, exploring sources, semantic layer, configuring the dbt MCP server | `/plugin marketplace add dbt-labs/dbt-agent-skills` then `/plugin install dbt@dbt-agent-marketplace` | Modelling, tests, docs |
+| **dbt** | [dbt MCP server](https://github.com/dbt-labs/dbt-mcp) | Tools to run dbt commands, read lineage and model docs | Configured via the skill above, local mode works with dbt Core | Letting agents read lineage and docs |
+| **MotherDuck** | [MotherDuck Skills](https://motherduck.com/docs/key-tasks/ai-and-motherduck/agent-skills/) | Skills for querying, Dives (`motherduck-create-dive`), Flights, Blueprints deploys, the CLI | `/plugin marketplace add motherduckdb/agent-skills` then `/plugin install motherduck-skills@motherduck-skills` | Dives, Flights, RBAC, deploys |
+| **MotherDuck** | Remote MCP server, and local [`mcp-server-motherduck`](https://github.com/motherduckdb/mcp-server-motherduck) | SQL tools, catalog search, Dive tools | Remote: add the hosted server. Local: `uvx mcp-server-motherduck` | Exploring data while building; scoped read-only access for agents |
+
+Things to check before we commit to these (I'll do this in Phase 0):
+
+- Which dltHub toolkits are free and open source, and which assume dltHub's paid managed runtime. We only want the free parts.
+- The exact versions to pin, and whether any skill asks for credentials in chat. dltHub's own guide recommends a `CLAUDE.md` rule that the agent never asks for secrets in chat; we'll adopt it.
+- Whether to commit a project-level `.mcp.json` and plugin list so readers get the same setup with one command. 🟡 *Decision D9.*
+
+## 13. Coding conventions (draft)
+
+Conventions are agreements that make the repo feel like one person wrote it. They matter even more with agents, because agents copy whatever patterns they see. **Proposal, to agree before writing code:**
+
+**Python and dlt**
+- Python 3.12, managed with **uv** (`pyproject.toml`, `uv.lock` committed).
+- **ruff** for linting and formatting, **pytest** for tests, type hints on public functions.
+- One dlt pipeline per source family (`inbox`), resources named as nouns (`emails`, `parsed_receipts`), `write_disposition="merge"` keyed on the email's message id so re-runs never duplicate.
+- `config.toml` is committed, `secrets.toml` and `.env` never are. A `.env.example` lists every variable with a fake value.
+- Parsers are pure functions (`html -> Receipt`) with a fixture test for every template version we meet.
+
+**dbt and SQL**
+- Model names: `stg_<source>__<entity>`, `int_<entity>__<verb>`, `fct_<event>`, `dim_<thing>`, `mart_<use>`.
+- Every model has a `.yml` entry with a description, its grain, and `unique` + `not_null` on the key.
+- Staging models are views, marts are tables. No `select *` after staging.
+- CTE style: import CTEs at the top, one logical step per CTE, a `final` CTE at the end.
+- Lowercase SQL, trailing commas, formatted with **sqlfluff** (DuckDB dialect).
+
+**Git and reviews**
+- `main` is always deployable. Short-lived branches named `feat/`, `fix/`, `docs/`, `chore/`.
+- [Conventional Commits](https://www.conventionalcommits.org/) (`feat(dbt): add fct_orders`), small PRs, squash merge, CI must pass.
+- Decisions get a short record in `docs/decisions/NNNN-title.md` (an ADR: context, decision, consequences), so the "why" survives.
+
+**Agents**
+- A root `CLAUDE.md` (and `AGENTS.md` for other assistants) holding the rules above plus: never ask for or print secrets, never paste raw email bodies into chat, use read-only tokens unless the task is a write, run `make check` before saying a task is done.
+
+**Docs**
+- One file per phase, `docs/NN-topic.md`, each ending with "What you learned" and "Try it yourself", so they can become video scripts later.
+
+## 14. Open decisions
+
+| # | Decision | Options | Recommendation |
+| --- | --- | --- | --- |
+| D1 | How to log in to inboxes | IMAP + app password · Gmail API + OAuth | IMAP now, keep login swappable. Are all inboxes Gmail? |
+| D2 | Where receipts get parsed | Python parsers after extract · SQL/regex in dbt · LLM extraction | Python parsers with tests. LLM extraction as a later "agentic" experiment |
+| D3 | How much location detail to keep | City only · neighbourhood · full addresses hashed | City only in marts |
+| D4 | Dev target | Local DuckDB file · MotherDuck dev database | Local file, MotherDuck for prod |
+| D5 | dbt flavour | dbt-core + dbt-duckdb · dbt v2 / Fusion | dbt-core + dbt-duckdb |
+| D6 | Scheduling on free tiers | GitHub Actions cron · Flights scheduling (card on file) · manual | GitHub Actions cron, Flights demoed on demand |
+| D7 | Public sample data | Ship a synthetic dataset so readers can run it without their inbox · not | Ship it. It also makes CI possible |
+| D8 | Currencies | Which countries and currencies show up in your receipts? | Convert everything to one reporting currency in `intermediate` |
+| D9 | Ship the agent setup in the repo | Commit `.mcp.json`, plugin list, `CLAUDE.md` · leave it to each reader | Commit it, no secrets, versions pinned |
+| D10 | Capabilities | Which of C1 to C19 are must, later, or dropped | As marked in section 2.1 |
+| D11 | Conventions | Accept section 13 as is, or change parts | Accept, then record it as the first ADR |
+
+## 15. Milestones (provisional)
+
+These fit the 8 to 12 hour budget, but they will be reshaped once the capabilities list is agreed.
+
+Each milestone ends with something you can show, and a teaching note in `docs/`.
+
+| # | Milestone | Done when | Est. |
+| --- | --- | --- | --- |
+| P0 | **Planning** (now): agree capabilities, toolkit, conventions; check skill licences and versions; write the first ADRs and `CLAUDE.md` | D1 to D11 answered | outside the build budget |
+| M0 | **Foundations**: repo, uv, Makefile, Docker, MotherDuck account, two service accounts, secrets set up | `make check` passes, `.gitignore` blocks secrets | 1h |
+| M1 | **Ingest**: dlt inbox pipeline over all inboxes, incremental, to local DuckDB | `raw.inbox_emails` has every Uber and Glovo email, second run loads only new ones | 1.5–2h |
+| M2 | **Parse**: Uber (rides + Eats) and Glovo parsers with fixture tests | `raw.parsed_receipts` covers 95%+ of emails, failures listed in a table | 2–2.5h |
+| M3 | **Model**: staging, intermediate, marts, tests, docs | `dbt build` green, `mart_wrapped_<year>` has real numbers | 2h |
+| M4 | **Prod + RBAC**: point dlt and dbt at MotherDuck, roles and shares as SQL | `svc_reader` can query marts and is refused on `raw` | 1h |
+| M5 | **Dive as code**: Blueprints setup, first Dive, PR preview, merge to prod | A PR shows a preview link, merging updates the public Dive | 1.5h |
+| M6 | **Agentic access + schedule**: MCP with reader token, GitHub Actions cron, a Flight run on demand | An agent answers "what was my top restaurant in 2026?" from marts only | 1h |
+| | | **Total** | **~10–11h** |
+
+**After the core (the fun part):**
+
+- **M7 Wrapped video.** Render the Wrapped mart as an animation (for example with Remotion, a React-based video tool, or Manim). We'll research and pick when we get there.
+- **M8 Claude-built data app.** Give Claude the reader token, the marts docs, and free rein. We'll compare MotherDuck's options (Dives, embedded Dives, a Next.js app, Evidence, and so on) first.
+- **Later:** DuckLake as the storage format, LLM-based parsing, more sources (bank alerts, Bolt).
+
+## 16. Glossary
+
+- **Pipeline**: code that moves data from A to B, usually on a schedule.
+- **dlt**: a Python library for writing pipelines. It handles schemas, incremental loads, and destinations.
+- **dbt**: a tool that turns SQL `SELECT` statements into tables and views, with tests and docs.
+- **DuckDB**: a fast analytical database that lives in a single file.
+- **MotherDuck**: DuckDB as a cloud service, with sharing, dashboards (Dives), jobs (Flights), and roles.
+- **DuckLake**: an open table format where data sits in Parquet files and a small database tracks the metadata. Optional for us.
+- **Grain**: what one row of a table represents.
+- **Fact / dimension**: tables of events with numbers / tables of things you slice events by.
+- **Service account**: a non-human user for tools and automation.
+- **Token**: a password for a program. Treat it like one.
+- **MCP**: a standard for letting AI assistants call tools, such as running SQL.
+- **Least privilege**: give every identity the smallest set of permissions that lets it do its job.
+
+## Sources
+
+- MotherDuck: [Manage Dives as code](https://motherduck.com/docs/key-tasks/dives/managing-dives-as-code/), [Dashboards as code blog](https://motherduck.com/blog/dashboards-as-code-dives/), [Blueprints repo](https://github.com/motherduckdb/motherduck-blueprints)
+- MotherDuck: [Service accounts](https://motherduck.com/docs/key-tasks/service-accounts-guide/create-and-configure-service-accounts/), [Read scaling](https://motherduck.com/docs/key-tasks/authenticating-and-connecting-to-motherduck/read-scaling/), [Read-only access for AI](https://motherduck.com/docs/key-tasks/ai-and-motherduck/securing-read-only-access/)
+- MotherDuck: [Flights](https://motherduck.com/docs/key-tasks/flights/), [Run a dlt pipeline as a Flight](https://motherduck.com/docs/cookbook/flight-dlt-ingest/), [Pricing](https://motherduck.com/product/pricing/)
+- MotherDuck: [dbt integration](https://motherduck.com/docs/integrations/transformation/dbt), [dbt dual execution](https://motherduck.com/docs/cookbook/dbt-dual-execution/), [DuckLake](https://motherduck.com/docs/concepts/database-and-storage/ducklake.md)
+- MCP: [mcp-server-motherduck](https://github.com/motherduckdb/mcp-server-motherduck)
+- Agent kits: [dltHub AI Harness](https://dlthub.com/features/ai-harness), [dbt Agent Skills](https://docs.getdbt.com/blog/dbt-agent-skills), [MotherDuck Skills](https://motherduck.com/docs/key-tasks/ai-and-motherduck/agent-skills/), [MotherDuck Skills blog](https://motherduck.com/blog/motherduck-agent-skills/)
+- dlt: [Inbox verified source](https://dlthub.com/docs/dlt-ecosystem/verified-sources/inbox)
+- dbt: [DuckDB setup](https://docs.getdbt.com/docs/core/connect-data-platform/duckdb-setup), [dbt-duckdb](https://github.com/duckdb/dbt-duckdb), [DuckDB ships inside dbt v2](https://duckdb.org/2026/09/22/dbt-fusion)
+- Google: [Transition from less secure apps to OAuth](https://knowledge.workspace.google.com/admin/sync/transition-from-less-secure-apps-to-oauth)
+
+Free-tier figures (10 GB storage, 10 compute hours a month, 2 service accounts, Flights 30 min/day and scheduling with a card on file) were read from MotherDuck's pricing and billing pages in December 2026. Re-check them before recording.
