@@ -4,6 +4,7 @@ The ignore test uses real git in a temporary repo. It only uses fake
 file names, and it never creates or reads a real secrets file.
 """
 
+import os
 import re
 import shutil
 import subprocess
@@ -32,16 +33,28 @@ MUST_TRACK = [
 SHELL_BUILTINS = {"PWD", "HOME", "USER", "PATH"}
 
 
-def _ignored(repo: Path, paths: list[str]) -> set[str]:
-    """Return the paths that git check-ignore reports as ignored."""
-    result = subprocess.run(
-        ["git", "check-ignore", "--no-index", "--stdin"],
+def _git(
+    repo: Path, *args: str, stdin: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run git with no global or system config and no default excludes file.
+
+    A user's own ignore rules must not hide a gap in the repo's .gitignore.
+    """
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(
+        ["git", "-c", f"core.excludesFile={os.devnull}", *args],
         cwd=repo,
-        input="\n".join(paths),
+        env=env,
+        input=stdin,
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def _ignored(repo: Path, paths: list[str]) -> set[str]:
+    """Return the paths that git check-ignore reports as ignored."""
+    result = _git(repo, "check-ignore", "--no-index", "--stdin", stdin="\n".join(paths))
     # Exit code 1 means "no path is ignored". Other non-zero codes are errors.
     assert result.returncode in (0, 1), result.stderr
     return set(result.stdout.split())
@@ -51,7 +64,8 @@ def _ignored(repo: Path, paths: list[str]) -> set[str]:
 def scratch_repo(tmp_path: Path) -> Path:
     if shutil.which("git") is None:
         pytest.skip("git is not installed, so check-ignore cannot run")
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    init = _git(tmp_path, "init", "-q")
+    assert init.returncode == 0, init.stderr
     shutil.copy(ROOT / ".gitignore", tmp_path / ".gitignore")
     return tmp_path
 
