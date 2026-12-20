@@ -48,7 +48,7 @@ A *capability* is something the platform can do for you, stated without naming a
 | C12 | **One-command run, anyone can try it** | `make all` or `docker compose up` runs the whole platform end to end. (The synthetic dataset moved to C21.) | Must |
 | C13 | **Run observability** | A ledger of every run: when, how long, rows loaded, failures. The fuller observability stack comes later (C19) | Must |
 | C14 | **CI on every pull request** | Lint, parser unit tests on small redacted fixtures, dbt unit tests (which mock their inputs, so they need no dataset) | Must |
-| C15 | **Plug-in pattern for new sources** | Adding a new sender (Bolt, a bank alert) means one parser and one staging model | Must |
+| C15 | **Easy to add any new source** | A CSV, spreadsheet, bucket, API, dlt verified source or custom source is one module plus one registry line (ADR 0020). A new email sender is one parser | Must |
 | C16 | **Metric definitions agents can trust** | "Total spent" is defined once in a semantic layer (see 11.1), so agents and dashboards agree | Later (1st) |
 | C17 | **Open table format** | Store marts in DuckLake | Later |
 | C18 | **LLM-assisted parsing** | An agent drafts parsers for new templates, tested against fixtures | Later |
@@ -464,6 +464,8 @@ dp run inbox --instance personal --dest raw_dev --resources emails --since 2024-
 dp runs --last 10                            # read the run ledger
 ```
 
+**Any kind of source fits the same slot** ([ADR 0020](decisions/ingestion/0020-source-contract.md)). dlt has three kinds, all open source: *core* sources built into dlt (`filesystem` for CSV, JSONL or Parquet on a laptop or in an S3, GCS or Azure bucket; `rest_api` for any REST API; `sql_database`), *verified* sources we copy in with `dlt init` (Google Sheets, Stripe, Notion, …), and *custom* sources we write. Each gets a folder in `ingestion/sources/`, one registry entry saying its kind and where it came from, its own `raw.<name>` dataset, and a dbt staging model.
+
 The same factory function is what GitHub Actions calls on a schedule and what a MotherDuck Flight calls later, so there is only one way to run a pipeline. Adding a new source (C15) means writing one module and adding one line to the registry.
 
 Settled in *Decision D15*: Typer, an explicit dict registry, and a `_ops.runs` ledger in each destination. The options we weighed:
@@ -502,7 +504,7 @@ Each milestone ends with something you can show, a teaching note in `docs/`, and
 | --- | --- | --- | --- |
 | P0 ✅ | **Finish planning** (done 2026-12-20, ADRs 0001 to 0019): write ADRs for D1 to D16, `CLAUDE.md` and `AGENTS.md`, our dlt skill (first draft), pin dbt and MotherDuck plugin versions, `.mcp.json` | Every decision has an accepted ADR | outside the build budget |
 | M0 | **Foundations**: uv project, ruff, pytest, Makefile, Dockerfile, CI skeleton (lint + tests), `.env.example`, MotherDuck account and 2 service accounts, Gmail app passwords | `make check` passes locally and in CI, `.gitignore` blocks secrets [C14] | 1h |
-| M1 | **Pipeline framework + inbox source**: registry, named destinations, factory with derived pipeline names, Typer CLI, run ledger; inbox source reworked per D14, one instance per inbox, incremental + `--since` backfill | `dp run inbox --instance all --dest raw_dev` loads every Uber and Glovo email; a second run loads only new ones; `dp runs` shows both [C1, C2, C13] | 2.5h |
+| M1 | **Pipeline framework + inbox source**: registry, named destinations, factory with derived pipeline names, Typer CLI, run ledger; inbox source reworked per D14, one instance per inbox, incremental + `--since` backfill | `dp run inbox --instance all --dest raw_dev` loads every Uber and Glovo email; a second run loads only new ones; `dp runs` shows both; a small CSV loads through the same CLI with the core `filesystem` source, proving the source contract [C1, C2, C13, C15] | 2.5h |
 | M2 | **Parsers + FX**: pure parser per template, fixtures, `parsed_receipts` transformer, parser failure table, sender-to-parser routing; `fx_rates` loaded | 95%+ of emails parse, failures listed, adding a sender is one module + one line [C6, C15] | 2h |
 | M3 | **Model**: dbt staging, intermediate (dedupe, FX), marts, tests, unit tests in CI, source freshness, docs | `dbt build` green on dev, `mart_wrapped_<year>` has real numbers, rebuilding from raw needs no re-ingest [C3, C5, C6] | 2h |
 | M4 | **Prod + access**: `raw` and `analytics` on MotherDuck owned by `svc_pipeline`; restricted share of `marts.*` granted to `svc_reader`; SQL in `warehouse/` | Same commands with `--dest raw_prod` / `--target prod`; `svc_reader` reads marts and can't see `raw` [C4, C7, C8] | 1h |

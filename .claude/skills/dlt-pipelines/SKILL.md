@@ -37,11 +37,25 @@ Never pass `--dest raw_prod` unless the task explicitly says prod.
 
 ## Adding a source
 
-1. Create `ingestion/sources/<name>/__init__.py` with a `@dlt.source` function whose resources yield dicts.
-2. Credentials are function arguments defaulting to `dlt.secrets.value`; settings default to `dlt.config.value`. Never read env vars or files directly.
-3. Add one line to the registry.
-4. Add a config section to `.dlt/config.toml` and the secret names (fake values) to `.env.example`.
-5. Test it against `raw_dev`, then write a fixture-based test.
+Follow [ADR 0020](../../../docs/decisions/ingestion/0020-source-contract.md). First pick the kind:
+
+| Data is… | Kind | Start from |
+| --- | --- | --- |
+| CSV, JSONL or Parquet files, locally or in S3, GCS or Azure | `core` | `from dlt.sources.filesystem import filesystem, read_csv` (also `read_jsonl`, `read_parquet`) |
+| An Excel file | `core` | `filesystem(...)` plus a small transformer that reads the bytes with pandas or openpyxl |
+| A REST API | `core` | `from dlt.sources.rest_api import rest_api_source` with a config dict (client, auth, paginator, resources) |
+| A SQL database | `core` | `from dlt.sources.sql_database import sql_database` |
+| Something `dlt-hub/verified-sources` covers (Google Sheets, Stripe, Notion, …) | `verified` | `uv run dlt init <name> duckdb`, then move the code into `ingestion/sources/<name>/` and write `ORIGIN.md` with the upstream path and commit |
+| Anything else | `custom` | Your own `@dlt.source` |
+
+Then, for every kind:
+
+1. Create `ingestion/sources/<name>/__init__.py` exposing a `build(...)` function that returns a configured `DltSource`. It never mentions a destination.
+2. Credentials default to `dlt.secrets.value`, settings to `dlt.config.value`. Add the config section to `.dlt/config.toml` and fake secret names to `.env.example`.
+3. Add one `SourceSpec(name=..., kind=..., build=..., upstream=...)` line to `ingestion/sources/registry.py`. Data lands in `raw.<name>`.
+4. Run it: `uv run dp run <name> --dest raw_dev`, and check `uv run dp runs`.
+5. Add a dbt `sources.yml` entry with freshness, and `stg_<name>__<entity>` models.
+6. Add a test (fixture-based for any custom parsing, otherwise a smoke run).
 
 ## Adding a receipt template (parser)
 

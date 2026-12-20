@@ -29,3 +29,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0017](serving/0017-dives-as-code-with-blueprints.md) | Dives as code with MotherDuck Blueprints | serving | accepted | — |
 | [0018](agents/0018-agent-kits-and-own-dlt-skill.md) | Use open-licensed agent kits and write our own dlt skill | agents | accepted | D9 |
 | [0019](agents/0019-agent-evals-after-metrics.md) | Write agent evals once metrics exist | agents | accepted | D13 |
+| [0020](ingestion/0020-source-contract.md) | One source contract for core, verified and custom sources | ingestion | accepted | C15 |
