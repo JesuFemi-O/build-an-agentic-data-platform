@@ -64,6 +64,7 @@ tests/       tests and redacted fixtures
 - Every PR, commit, issue, ADR, comment and agent reply follows [`docs/writing-style.md`](docs/writing-style.md) (Simplified Technical English, [ADR 0021](docs/decisions/platform/0021-writing-style-and-pr-template.md)).
 - PRs use [`.github/pull_request_template.md`](.github/pull_request_template.md). Keep every heading, add none, stay under 250 words outside code blocks.
 - If a change does not fit the caps, split it into smaller PRs.
+- No AI attribution in commits or PRs: no `Co-Authored-By` trailers for agents, no "Generated with" footers.
 
 ## Docs
 
