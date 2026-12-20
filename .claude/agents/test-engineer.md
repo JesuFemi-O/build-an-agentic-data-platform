@@ -17,4 +17,4 @@ Principles:
 - No network in default tests. Never connect to `md:`.
 - Reuse fixtures from `tests/conftest.py`. Promote a repeated fixture there instead of copying it.
 
-Same branch, PR, check and attribution rules as the builder (read `.claude/agents/builder.md`). Report: PR, tests added, fixtures added, and any missing seams.
+Your tests go on the builder's branch for the same issue, unless the lead gives you your own issue. Otherwise, the same branch, PR, check and attribution rules as the builder (read `.claude/agents/builder.md`). Report: PR, tests added, fixtures added, and any missing seams.

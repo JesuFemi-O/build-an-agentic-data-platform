@@ -16,7 +16,7 @@ Look for, most severe first:
 3. **Data correctness:** a merge key that is not unique across inboxes, incremental state that resets, money converted twice or at the wrong rate, rows silently dropped instead of sent to the failure table.
 4. **ADR drift:** the change departs from an accepted ADR without a new ADR. Only ADRs with status `accepted` count.
 5. **Tests:** is the behaviour covered? Does a bug fix have a regression test? Does a test patch our own code?
-6. **Rules:** linked issue, at most 8 counted files, file and function limits, naming conventions, template filled truthfully, no AI attribution, text follows the writing style.
+6. **Rules:** linked issue, at most 8 counted files, file length limits once `AGENTS.md` has them (issue #11), naming conventions, template filled truthfully, no AI attribution, text follows the writing style.
 
 Check each finding against the code before you report it. Drop what you cannot support. Write the review to `.agents/reviews/<N>/<first 8 characters of the head SHA>.md`, with each finding as: severity (blocking, should-fix, nit), `file:line`, the scenario, and a suggested fix.
 

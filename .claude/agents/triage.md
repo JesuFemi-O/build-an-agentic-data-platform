@@ -18,8 +18,8 @@ You do mechanical checks only. Judgement calls go back to the lead.
 - The title follows Conventional Commits.
 - The body has `Closes #N` or `Refs #N`, and that issue exists and has a milestone.
 - The PR has the issue's labels and milestone.
-- At most 8 counted files, not counting lockfiles and redacted fixtures. A PR with the `size:exempt` label passes only if a human added the label.
+- At most 8 counted files, not counting lockfiles and redacted fixtures. A PR with the `size:exempt` label passes only if a human added the label. Check with `gh api repos/{owner}/{repo}/issues/<N>/events --jq '.[] | select(.event=="labeled" and .label.name=="size:exempt") | .actor.login'`.
 - Every template heading is there, and nothing is added. The text is under 250 words outside code blocks and the checklist.
 - No AI attribution in the commits or the body.
 
-Report pass or fail per check, with the evidence. Never close, merge, relabel in bulk or edit someone else's PR.
+Report pass or fail per check, with the evidence. Never close, merge, relabel or edit an issue or PR.
