@@ -391,8 +391,8 @@ Things to check before we commit to these (I'll do this in Phase 0):
 Conventions are agreements that make the repo feel like one person wrote it. They matter even more with agents, because agents copy whatever patterns they see. **Proposal, to agree before writing code:**
 
 **Python and dlt**
-- Python 3.12, managed with **uv** (`pyproject.toml`, `uv.lock` committed).
-- **ruff** for linting and formatting, **pytest** for tests, type hints on public functions.
+- ✅ *Agreed 2026-12-20:* Python 3.12, managed with **uv** (`pyproject.toml`, `uv.lock` committed).
+- ✅ *Agreed 2026-12-20:* **ruff** for linting and formatting, **pytest** for tests, type hints on public functions.
 - One dlt pipeline per source family (`inbox`), resources named as nouns (`emails`, `parsed_receipts`), `write_disposition="merge"` keyed on the email's message id so re-runs never duplicate.
 - `config.toml` is committed, `secrets.toml` and `.env` never are. A `.env.example` lists every variable with a fake value.
 - Parsers are pure functions (`html -> Receipt`) with a fixture test for every template version we meet.
