@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "duckdb-dev": {
+      "command": "uvx",
+      "args": ["mcp-server-motherduck@1.1.1", "--db-path", "${PWD}/data/analytics.duckdb"]
+    },
+    "motherduck-reader": {
+      "command": "uvx",
+      "args": ["mcp-server-motherduck@1.1.1", "--db-path", "md:", "--motherduck-saas-mode"],
+      "env": { "motherduck_token": "${MOTHERDUCK_READ_SCALING_TOKEN}" }
+    },
+    "dbt": {
+      "command": "uvx",
+      "args": ["dbt-mcp@2.10.4"],
+      "env": {
+        "DBT_PROJECT_DIR": "${PWD}/transform",
+        "DBT_PATH": "${PWD}/.venv/bin/dbt",
+        "DISABLE_SEMANTIC_LAYER": "true",
+        "DISABLE_DISCOVERY": "true",
+        "DISABLE_ADMIN_API": "true",
+        "DISABLE_SQL": "true",
+        "DISABLE_REMOTE": "true"
+      }
+    }
+  }
+}
