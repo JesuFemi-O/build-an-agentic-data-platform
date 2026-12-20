@@ -502,7 +502,7 @@ Each milestone ends with something you can show, a teaching note in `docs/`, and
 
 | # | Milestone | Done when | Est. |
 | --- | --- | --- | --- |
-| P0 ✅ | **Finish planning** (done 2026-12-20, ADRs 0001 to 0019): write ADRs for D1 to D16, `CLAUDE.md` and `AGENTS.md`, our dlt skill (first draft), pin dbt and MotherDuck plugin versions, `.mcp.json` | Every decision has an accepted ADR | outside the build budget |
+| P0 ✅ | **Finish planning** (done 2026-12-20, ADRs 0001 to 0023): write ADRs for D1 to D16, `CLAUDE.md` and `AGENTS.md`, our dlt skill (first draft), pin dbt and MotherDuck plugin versions, `.mcp.json` | Every decision has an accepted ADR | outside the build budget |
 | M0 | **Foundations**: uv project, ruff, pytest, Makefile, Dockerfile, CI skeleton (lint + tests), `.env.example`, MotherDuck account and 2 service accounts, Gmail app passwords | `make check` passes locally and in CI, `.gitignore` blocks secrets [C14] | 1h |
 | M1 | **Pipeline framework + inbox source**: registry, named destinations, factory with derived pipeline names, Typer CLI, run ledger; inbox source reworked per D14, one instance per inbox, incremental + `--since` backfill | `dp run inbox --instance all --dest raw_dev` loads every Uber and Glovo email; a second run loads only new ones; `dp runs` shows both; a small CSV loads through the same CLI with the core `filesystem` source, proving the source contract [C1, C2, C13, C15] | 2.5h |
 | M2 | **Parsers + FX**: pure parser per template, fixtures, `parsed_receipts` transformer, parser failure table, sender-to-parser routing; `fx_rates` loaded | 95%+ of emails parse, failures listed, adding a sender is one module + one line [C6, C15] | 2h |
