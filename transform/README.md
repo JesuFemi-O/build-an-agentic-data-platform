@@ -2,7 +2,7 @@
 
 ## What lives here
 
-The dbt project. It turns the `raw` database into the `analytics` database, Agents and dashboards read only the `marts` schema of `analytics`, never the whole database.
+The dbt project. It turns the `raw` database into the `analytics` database. Agents and dashboards read only the `marts` schema of `analytics`, never the whole database.
 
 ## How it is organised
 
