@@ -2,10 +2,11 @@ name: pr-hygiene
 
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize]
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   linked-issue:
@@ -19,5 +20,28 @@ jobs:
             echo "Linked issue found."
           else
             echo "::error::Link an issue in the PR description, for example 'Closes #12' or 'Refs #12'. See ADR 0023."
+            exit 1
+          fi
+
+  pr-size:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Count changed files (ADR 0025, ADR 0026)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXEMPT: ${{ contains(github.event.pull_request.labels.*.name, 'size:exempt') }}
+        run: |
+          gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/files?per_page=100" --paginate --jq '.[].filename' > changed.txt
+          grep -Ev '\.lock$|^tests/fixtures/' changed.txt > counted.txt || true
+          count=$(wc -l < counted.txt | tr -d ' ')
+          echo "Counted files: ${count} (limit 8)"
+          cat counted.txt
+          if [ "$count" -le 8 ]; then
+            echo "PR size is within the limit."
+          elif [ "$EXEMPT" = "true" ]; then
+            echo "PR has the size:exempt label. Skipping the limit."
+          else
+            echo "::error::This PR changes ${count} counted files. The limit is 8. Split it into sub-issues, or ask a human to add size:exempt. See ADR 0025."
             exit 1
           fi
