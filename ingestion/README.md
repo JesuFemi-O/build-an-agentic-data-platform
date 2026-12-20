@@ -2,7 +2,7 @@
 
 ## What lives here
 
-The code that reads receipt emails from Gmail and loads them into the `raw` database. It holds dlt sources, the Python parsers and the pipeline factory.
+The code that reads receipt emails from Gmail and loads them into the `raw` database. It holds dlt sources, the Python parsers, the pipeline factory and the CLI.
 
 ## How it is organised
 

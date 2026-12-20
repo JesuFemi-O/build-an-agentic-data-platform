@@ -7,7 +7,7 @@ Automated tests for the Python code, run with pytest. dbt tests live in `transfo
 ## How it is organised
 
 - `test_*.py`: unit tests. Each parser has a fixture test for every template version.
-- `fixtures/`: sample receipt emails. Each fixture is hand-redacted. It holds no real name, address, phone number or email text.
+- `fixtures/`: sample receipt emails. Each fixture is hand-redacted. It holds no real name, address, phone number or other personal data.
 - Add a new fixture only after you remove all personal data by hand.
 - A test never reads a real inbox and never touches prod.
 
