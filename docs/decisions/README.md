@@ -38,4 +38,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0026](platform/0026-file-length-limits.md) | File length limits, and tests that enforce file and PR size | platform | accepted | — |
 | [0027](ingestion/0027-cli-name-and-packaging.md) | Name the CLI and package the project | ingestion | accepted, partly superseded by [0029](ingestion/0029-rename-instance-to-profile.md) (name) | D15 |
 | [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) | Copy verified sources at a pinned commit, never with dlt init | ingestion | accepted | D14 |
-| [0029](ingestion/0029-rename-instance-to-profile.md) | Rename "instance" to "profile" | ingestion | proposed | D15 |
+| [0029](ingestion/0029-rename-instance-to-profile.md) | Rename "instance" to "profile" | ingestion | accepted | D15 |

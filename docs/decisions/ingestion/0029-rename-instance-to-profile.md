@@ -1,7 +1,7 @@
 ---
 id: "0029"
 title: Rename "instance" to "profile"
-status: proposed
+status: accepted
 date: 2026-12-21
 domain: ingestion
 supersedes: ["0009", "0020", "0027"]  # only the term "instance"
