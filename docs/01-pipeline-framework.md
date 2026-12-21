@@ -70,12 +70,14 @@ destination_type = "motherduck"
 
 `config.toml` is committed to git, so it holds no secrets. dlt enforces this idea with two markers in the source signature. `dlt.config.value` reads a plain setting. `dlt.secrets.value` reads a secret, and dlt looks for it only in environment variables or `.dlt/secrets.toml`. Neither place is committed.
 
-You set the dev database path and the prod token like this. The values here are fake:
+You set the dev database path and the prod token like this. The values here are fake. `adp` does not read `.env` yet, so export them in your shell:
 
+```sh
+export DESTINATION__RAW_DEV__CREDENTIALS=data/raw.duckdb
+export MOTHERDUCK_TOKEN=<your token>
 ```
-DESTINATION__RAW_DEV__CREDENTIALS=data/raw.duckdb
-MOTHERDUCK_TOKEN=<your token>
-```
+
+If you do not set the dev path, dlt writes `raw_dev.duckdb` in the current folder, and the catalog becomes `raw_dev`, not `raw`.
 
 The double underscores map to toml sections. `.env.example` lists every variable.
 
@@ -149,11 +151,11 @@ The options of `adp run <source>`:
 
 | Option | Meaning |
 |---|---|
-| `--profile` | One profile name, or `all`. Default: `default`. |
+| `--profile` | One profile name, or `all`. Default: `default`, which only exists for a source without a `profiles` list. |
 | `--dest` | A named destination from config. Default: `raw_dev`. |
 | `--resources` | Comma-separated resources to run. |
 | `--since` | Load items from this date, `YYYY-MM-DD`. |
-| `--progress` | `log`, `none`, or a progress package you installed. |
+| `--progress` | `log`, `none`, `tqdm`, `enlighten` or `alive_progress`. Default: the source's `progress` config, else `log`. |
 | `--json` | Print the full load info as JSON. |
 
 `--log-level` (`warning`, `info` or `debug`) belongs to `adp` itself, so it comes before the command: `uv run adp --log-level debug run inbox`.
@@ -183,7 +185,7 @@ Email is our first source, not our last. We want a new source to be routine work
 
 - **Core**: ships inside `dlt`. Examples are `filesystem` (CSV, JSONL, Parquet), `rest_api` and `sql_database`. You copy no code. You wrap it with our config.
 - **Verified**: a source from the `dlt-hub/verified-sources` repo, such as GitHub or HubSpot. You copy its code into this repo and own it from then on.
-- **Custom**: your own `@dlt.source` function. The inbox source is the example.
+- **Custom**: your own `@dlt.source` function, written in this repo. The receipts source in M2 is the first one.
 
 ### The contract
 
@@ -195,6 +197,8 @@ Every source, of any kind, does four things:
 4. It gets a dbt staging model, `stg_<name>__<entity>`, before anything downstream uses it.
 
 The `build` function never names a destination. The factory joins source and destination at run time.
+
+Keep each source small. A Python module has at most 300 lines and a test file at most 400 ([ADR 0026](decisions/platform/0026-file-length-limits.md)). `make check` fails on a longer file, so split it.
 
 ### Copying a verified source
 
@@ -233,7 +237,7 @@ The registry entry says `kind="core"` and `upstream="dlt.sources.filesystem"`.
 uv run adp run csv_demo --dest raw_dev
 ```
 
-The data lands in `raw.csv_demo`, in the local dev database. It never touches prod.
+With `DESTINATION__RAW_DEV__CREDENTIALS=data/raw.duckdb` exported, the data lands in `raw.csv_demo`, in the local dev database. It never touches prod.
 
 ### Sketch: adding GitHub or HubSpot
 
@@ -271,7 +275,7 @@ dlt ships a verified `inbox` source. We copied it at a pinned commit and then ch
 
 We read the folder `[Gmail]/All Mail`. It holds every message, including archived receipts. We open it **read-only**, and we fetch with `BODY.PEEK[]`. A normal fetch marks a message as read. `PEEK` returns the same bytes and leaves the Seen flag alone. Your inbox looks the same after a run.
 
-Gmail adds its own search syntax to IMAP: **X-GM-RAW**. You can write the same query you type in the Gmail search box. For a group with sender `example.com` and subject `receipt`, the query looks like `from:example.com subject:receipt`.
+Gmail adds its own search syntax to IMAP: **X-GM-RAW**. You can write the same query you type in the Gmail search box. For a group with sender `example.com` and subject `receipt`, the query looks like `(from:"example.com") (subject:"receipt")`.
 
 ### UIDs and UIDVALIDITY
 
@@ -364,7 +368,7 @@ All values below are fake. Use your own.
    uv run adp run inbox --profile all --dest raw_dev
    ```
 
-5. Run the same command again. Each run reads at most `max_messages` per sender group. Repeat until the log says nothing new loaded.
+5. Run the same command again. Each run reads at most `max_messages` per sender group. Repeat until no `messages left` line appears in the log.
 
 6. Read the ledger:
 
@@ -376,7 +380,7 @@ All values below are fake. Use your own.
 
 ### Two common mistakes
 
-- **A wrong secrets header.** If the header is not `[sources.inbox.<profile>]`, dlt raises `ConfigFieldMissingException`. It cannot find `email_account`. Check that the profile name matches.
+- **A misspelt profile in the secrets header.** If the header names a profile that is not in `profiles`, dlt cannot find `email_account` and raises `ConfigFieldMissingException`. Check that the two names match.
 - **Using `.env` and expecting it to load.** `adp` does not read `.env` yet. Export the variables in your shell, or put them in `.dlt/secrets.toml`.
 
 ## What you learned
