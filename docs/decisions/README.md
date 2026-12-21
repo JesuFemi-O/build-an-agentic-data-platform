@@ -39,3 +39,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0027](ingestion/0027-cli-name-and-packaging.md) | Name the CLI and package the project | ingestion | accepted, partly superseded by [0029](ingestion/0029-rename-instance-to-profile.md) (name) | D15 |
 | [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) | Copy verified sources at a pinned commit, never with dlt init | ingestion | accepted | D14 |
 | [0029](ingestion/0029-rename-instance-to-profile.md) | Rename "instance" to "profile" | ingestion | accepted | D15 |
+| [0031](modelling/0031-fx-rate-source.md) | Load FX rates from Frankfurter, with a hand-kept CSV fallback | modelling | proposed | D8 |
