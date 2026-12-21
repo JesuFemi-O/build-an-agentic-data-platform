@@ -77,8 +77,8 @@ def run(
             callback=_check_dest,
         ),
     ] = "raw_dev",
-    instance: Annotated[
-        str | None, typer.Option(help="Instance name, or `all` for every instance.")
+    profile: Annotated[
+        str | None, typer.Option(help="Profile name, or `all` for every profile.")
     ] = None,
     resources: Annotated[
         str | None, typer.Option(help="Comma-separated resources.")
@@ -87,7 +87,7 @@ def run(
         str | None, typer.Option(help="Load items from this date, YYYY-MM-DD.")
     ] = None,
 ) -> None:
-    """Run a source into a destination. Writes one ledger row per instance."""
+    """Run a source into a destination. Writes one ledger row per profile."""
     try:
         factory.get_spec(source)
         since_date = date.fromisoformat(since) if since else None
@@ -97,7 +97,7 @@ def run(
             else None
         )
         infos = factory.run_all(
-            source, instance, dest, resources=names, since=since_date
+            source, profile, dest, resources=names, since=since_date
         )
     except factory.RunsFailed as exc:
         causes = "; ".join(f"{n}: {_cause(e)}" for n, e in exc.errors.items())
@@ -113,7 +113,7 @@ def run(
 def sources() -> None:
     """List registered sources."""
     for spec in sorted(SOURCES.values(), key=lambda s: s.name):
-        typer.echo(f"{spec.name}\t{spec.kind}\tinstances={str(spec.instances).lower()}")
+        typer.echo(f"{spec.name}\t{spec.kind}\tprofiles={str(spec.profiles).lower()}")
 
 
 @app.command()

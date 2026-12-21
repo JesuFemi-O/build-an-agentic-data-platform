@@ -18,7 +18,7 @@ TABLE = "runs"
 COLUMNS = (
     "pipeline_name",
     "source",
-    "instance",
+    "profile",
     "destination",
     "started_at",
     "duration_s",
@@ -46,7 +46,7 @@ class RunRecord:
 
     pipeline_name: str
     source: str
-    instance: str
+    profile: str
     destination: str
     started_at: datetime
     duration_s: float

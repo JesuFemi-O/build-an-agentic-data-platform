@@ -13,18 +13,18 @@ runner = CliRunner()
 def test_sources_lists_registered_sources(pipeline_env):
     result = runner.invoke(app, ["sources"])
     assert result.exit_code == 0
-    assert "dummy\tcustom\tinstances=true" in result.output
+    assert "dummy\tcustom\tprofiles=true" in result.output
 
 
-def test_run_all_instances_then_runs_shows_the_ledger(pipeline_env):
+def test_run_all_profiles_then_runs_shows_the_ledger(pipeline_env):
     result = runner.invoke(
-        app, ["run", "dummy", "--instance", "all", "--dest", "raw_dev"]
+        app, ["run", "dummy", "--profile", "all", "--dest", "raw_dev"]
     )
     assert result.exit_code == 0, result.output
     assert "2 run(s)" in result.output
     shown = runner.invoke(app, ["runs", "--last", "5"])
     rows = [json.loads(line) for line in shown.output.splitlines()]
-    assert {r["instance"] for r in rows} == {"a", "b"}
+    assert {r["profile"] for r in rows} == {"a", "b"}
     assert all(r["status"] == "succeeded" for r in rows)
 
 
@@ -32,7 +32,7 @@ def test_run_accepts_resources_and_since(pipeline_env):
     args = [
         "run",
         "dummy",
-        "--instance",
+        "--profile",
         "a",
         "--resources",
         "items",
@@ -76,10 +76,10 @@ def test_failed_run_exits_non_zero_and_is_in_the_ledger(pipeline_env):
     assert '"status": "failed"' in runner.invoke(app, ["runs"]).output
 
 
-def test_unknown_instance_exits_non_zero(pipeline_env):
-    result = runner.invoke(app, ["run", "dummy", "--instance", "zzz"])
+def test_unknown_profile_exits_non_zero(pipeline_env):
+    result = runner.invoke(app, ["run", "dummy", "--profile", "zzz"])
     assert result.exit_code == 1
-    assert "no instance" in result.output
+    assert "no profile" in result.output
 
 
 def test_failed_run_prints_the_cause(pipeline_env):

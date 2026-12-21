@@ -21,11 +21,11 @@ destination_type = "motherduck"
 # [ingestion.destinations.raw_redshift]
 # staging = "s3_stage"
 
-# The inbox source (ADR 0006, ADR 0007). Shared defaults for every instance.
-# An instance can override any key in [sources.inbox.<instance>].
+# The inbox source (ADR 0006, ADR 0007). Shared defaults for every profile.
+# A profile can override any key in [sources.inbox.<profile>].
 # Credentials go in .dlt/secrets.toml or env vars, never here. See .env.example.
 [sources.inbox]
-instances = ["personal"]
+profiles = ["personal"]
 host = "imap.gmail.com"
 folder = "[Gmail]/All Mail"
 batch_size = 100

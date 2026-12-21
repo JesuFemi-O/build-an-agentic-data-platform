@@ -13,7 +13,7 @@ def _record(n: int, **overrides) -> ledger.RunRecord:
     values = {
         "pipeline_name": f"dummy__i{n}__raw_dev",
         "source": "dummy",
-        "instance": f"i{n}",
+        "profile": f"i{n}",
         "destination": DEST,
         "started_at": T0 + timedelta(minutes=n),
         "duration_s": 1.5,
@@ -38,14 +38,14 @@ def test_read_runs_returns_newest_first(pipeline_env):
     for n in (2, 1, 3):
         ledger.write_run(DEST, _record(n))
     rows = ledger.read_runs(DEST, last=10)
-    assert [r["instance"] for r in rows] == ["i3", "i2", "i1"]
+    assert [r["profile"] for r in rows] == ["i3", "i2", "i1"]
     assert set(rows[0]) == set(ledger.COLUMNS)
 
 
 def test_read_runs_limits_rows(pipeline_env):
     for n in range(1, 4):
         ledger.write_run(DEST, _record(n))
-    assert [r["instance"] for r in ledger.read_runs(DEST, last=2)] == ["i3", "i2"]
+    assert [r["profile"] for r in ledger.read_runs(DEST, last=2)] == ["i3", "i2"]
 
 
 def test_row_round_trips(pipeline_env):

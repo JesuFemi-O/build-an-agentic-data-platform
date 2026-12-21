@@ -13,8 +13,8 @@ from ingestion.sources import registry
 
 DEST = "raw_dev"
 
-# The dummy source has a shared default and two instances, `a` and `b`.
-# `credentials` and `items` are sub-tables, but they are not instances.
+# The dummy source has a shared default and two profiles, `a` and `b`.
+# `credentials` and `items` are sub-tables, but they are not profiles.
 TEST_CONFIG = """
 [destination.raw_dev]
 destination_type = "duckdb"
@@ -36,7 +36,7 @@ database = "fake"
 staging = "local_stage"
 
 [sources.dummy]
-instances = ["a", "b"]
+profiles = ["a", "b"]
 rows = 3
 
 [sources.dummy.credentials]
@@ -54,19 +54,19 @@ rows = 4
 
 
 @dlt.source
-def dummy(instance: str | None = None, since=None, rows: int = dlt.config.value):
+def dummy(profile: str | None = None, since=None, rows: int = dlt.config.value):
     """A source with one incremental resource. It yields `rows` items."""
 
     # dlt binds an incremental cursor through the parameter default.
-    @dlt.resource(primary_key=("instance", "id"), write_disposition="merge")
+    @dlt.resource(primary_key=("profile", "id"), write_disposition="merge")
     def items(cursor=dlt.sources.incremental("id", initial_value=0)):  # noqa: B008
-        yield [{"id": i, "instance": instance} for i in range(1, rows + 1)]
+        yield [{"id": i, "profile": profile} for i in range(1, rows + 1)]
 
     return items
 
 
 @dlt.source
-def broken(instance: str | None = None, since=None):
+def broken(profile: str | None = None, since=None):
     """A source whose resource fails during extract."""
 
     @dlt.resource
@@ -98,20 +98,18 @@ def pipeline_env(tmp_path, monkeypatch):
     monkeypatch.setitem(
         registry.SOURCES,
         "dummy",
-        registry.SourceSpec(name="dummy", kind="custom", build=dummy, instances=True),
+        registry.SourceSpec(name="dummy", kind="custom", build=dummy, profiles=True),
     )
     monkeypatch.setitem(
         registry.SOURCES,
         "broken",
         registry.SourceSpec(name="broken", kind="custom", build=broken),
     )
-    # Has instances, but no `instances` key in config.
+    # Has profiles, but no `profiles` key in config.
     monkeypatch.setitem(
         registry.SOURCES,
         "unlisted",
-        registry.SourceSpec(
-            name="unlisted", kind="custom", build=dummy, instances=True
-        ),
+        registry.SourceSpec(name="unlisted", kind="custom", build=dummy, profiles=True),
     )
     providers = ConfigProvidersContainer(
         [EnvironProvider(), StringTomlProvider(TEST_CONFIG)]
