@@ -25,6 +25,8 @@ uv run adp run inbox --profile personal --resources emails --since 2024-01-01
 uv run adp runs --last 10                                 # the run ledger
 ```
 
+In one inbox run, each sender group reads at most `max_messages` emails (2000 by default, in `[sources.inbox]`). A group that backfills does not hold back new mail of the other groups. If the log says "messages left", run again. A normal run continues where the last one stopped. A `since` run does not: it reads the same emails again.
+
 `--dest` is any `[destination.*]` name in dlt config. It defaults to `raw_dev`. An unknown source or destination exits with a non-zero code. Use `raw_prod` only when a task says so.
 
 ## Where to start
