@@ -1,7 +1,7 @@
 ---
 id: "0031"
 title: Load FX rates from Frankfurter, with a hand-kept CSV fallback
-status: proposed
+status: accepted
 date: 2026-12-21
 domain: modelling
 supersedes: ["0014"]  # only the dbt seed fallback

@@ -9,7 +9,10 @@ from dlt.common.configuration.specs.config_providers_context import (
 )
 from dlt.common.configuration.specs.pluggable_run_context import PluggableRunContext
 
+from ingestion import ledger
 from ingestion.sources import registry
+from ingestion.sources.inbox import imap
+from tests.fake_imap import FakeImap, Mailbox
 
 DEST = "raw_dev"
 
@@ -89,6 +92,7 @@ def pipeline_env(tmp_path, monkeypatch):
     Container()[PluggableRunContext]
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DLT_DATA_DIR", str(tmp_path / "dlt_data"))
+    monkeypatch.setattr(ledger, "ROOT", tmp_path)  # pipeline state in tmp
     monkeypatch.setenv(
         "DESTINATION__LOCAL_STAGE__BUCKET_URL", (tmp_path / "stage").as_uri()
     )
@@ -116,3 +120,59 @@ def pipeline_env(tmp_path, monkeypatch):
     )
     with Container()[PluggableRunContext].use_providers(providers):
         yield tmp_path
+
+
+PASSWORDS = {"personal": "fake-pw-Q7zXk2", "work": "fake-pw-M4vRt9"}
+ACCOUNTS = {"personal": "inbox-one@example.com", "work": "inbox-two@example.com"}
+
+BASE = f"""
+[destination.raw_dev]
+destination_type = "duckdb"
+[sources.inbox]
+profiles = ["personal", "work"]
+host = "imap.example.com"
+folder = "[Gmail]/All Mail"
+batch_size = 2
+timeout = 5
+[sources.inbox.personal]
+email_account = "{ACCOUNTS["personal"]}"
+password = "{PASSWORDS["personal"]}"
+[sources.inbox.work]
+email_account = "{ACCOUNTS["work"]}"
+password = "{PASSWORDS["work"]}"
+"""
+RIDE = '[sources.inbox.senders.ride]\nfrom = ["ride.example"]\n'
+FOOD = '[sources.inbox.senders.food]\nfrom = ["food.example"]\n'
+SHOP = '[sources.inbox.senders.shop]\nfrom = ["shop.example"]\n'
+
+
+def use_config(senders: str, cap: int | None = None):
+    """Use BASE plus `senders`. `cap` sets `max_messages` in [sources.inbox]."""
+    shared = "" if cap is None else f"max_messages = {cap}\n"
+    toml = BASE.replace("timeout = 5\n", "timeout = 5\n" + shared) + senders
+    providers = [EnvironProvider(), StringTomlProvider(toml)]
+    return Container()[PluggableRunContext].use_providers(
+        ConfigProvidersContainer(providers)
+    )
+
+
+@pytest.fixture
+def boxes(tmp_path, monkeypatch) -> dict[str, Mailbox]:
+    """Run with a tmp DuckDB, test config and one fake mailbox per profile."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DLT_DATA_DIR", str(tmp_path / "dlt_data"))
+    monkeypatch.setattr(ledger, "ROOT", tmp_path)  # pipeline state in tmp
+    db = str(tmp_path / "data" / "raw.duckdb")
+    monkeypatch.setenv("DESTINATION__RAW_DEV__CREDENTIALS", db)
+    mailboxes = {name: Mailbox() for name in ACCOUNTS}
+    by_account = {ACCOUNTS[n]: (PASSWORDS[n], box) for n, box in mailboxes.items()}
+
+    def fake_login(host: str, email_account: str, password: str, timeout: float):
+        assert (host, timeout) == ("imap.example.com", 5)
+        expected, box = by_account[email_account]
+        assert password == expected
+        return FakeImap(box)
+
+    monkeypatch.setattr(imap, "login", fake_login)
+    with use_config(RIDE + FOOD):
+        yield mailboxes
