@@ -3,7 +3,9 @@
 import hashlib
 from pathlib import Path
 
-from ingestion.sources.inbox.messages import to_row
+import pytest
+
+from ingestion.sources.inbox.messages import fallback_key, to_row
 
 FIXTURES = Path(__file__).parent / "fixtures" / "inbox"
 
@@ -19,7 +21,7 @@ def test_multipart_has_both_parts_and_keeps_raw() -> None:
     assert result["raw"] == raw
     assert result["text_plain"].strip() == "Total: 1500 NGN"
     assert "<p>Total: 1500 NGN</p>" in result["text_html"]
-    assert result["message_id"] == "<ord-1001@example.com>"
+    assert result["message_id"] == "ord-1001@example.com"
 
 
 def test_position_columns_are_passed_through() -> None:
@@ -99,3 +101,26 @@ def test_row_has_exactly_these_columns() -> None:
         "text_html",
         "text_plain",
     }
+
+
+def _id_of(header: str) -> tuple[bytes, str]:
+    raw = f"Message-ID: {header}\r\nSubject: x\r\n\r\nbody\r\n".encode()
+    return raw, to_row(raw, inbox_id="inbox-a", uid=1, uidvalidity=1)["message_id"]
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "<ABC@Example.com>",
+        "abc@example.com",
+        " <abc@example.com> ",
+        "<abc@example.com> (comment)",
+    ],
+)
+def test_message_id_is_normalised(header: str) -> None:
+    assert _id_of(header)[1] == "abc@example.com"
+
+
+def test_empty_brackets_use_the_fallback_key() -> None:
+    raw, result = _id_of("<>")
+    assert result == fallback_key(raw)

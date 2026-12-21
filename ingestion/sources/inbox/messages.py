@@ -3,8 +3,9 @@
 Row shape (the column names are a contract for the inbox source and dbt staging):
 
 - ``inbox_id`` (str): the inbox the message came from.
-- ``message_id`` (str): the Message-ID header, or ``sha256:<hex of raw bytes>``
-  when the header is missing or empty. With ``inbox_id`` it is the merge key.
+- ``message_id`` (str): the Message-ID header, trimmed, without ``<>`` and in
+  lowercase, or ``sha256:<hex of raw bytes>`` when the header is missing or
+  empty. With ``inbox_id`` it is the merge key.
 - ``uid`` (int) and ``uidvalidity`` (int): the IMAP position of the message.
 - ``raw`` (bytes): the full message, unchanged.
 - ``sender``, ``subject``, ``date`` (str | None): the From, Subject and Date
@@ -38,6 +39,22 @@ def _header(msg: EmailMessage, name: str) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def _message_id(msg: EmailMessage) -> str | None:
+    """Return the Message-ID without spaces and ``<>``, in lowercase.
+
+    The key ignores case on purpose, so ids that differ only in case match.
+    With ``<id> (comment)`` only the text between the brackets is kept.
+    """
+    value = _header(msg, "Message-ID")
+    if value is None:
+        return None
+    start = value.find("<")
+    end = value.find(">", start + 1) if start != -1 else -1
+    if end != -1:
+        value = value[start + 1 : end]
+    return value.strip("<> \t\r\n").lower() or None
 
 
 def _decode(payload: bytes, charset: str | None) -> str:
@@ -81,7 +98,7 @@ def to_row(raw: bytes, inbox_id: str, uid: int, uidvalidity: int) -> dict[str, A
     msg = email.message_from_bytes(raw, policy=default)
     return {
         "inbox_id": inbox_id,
-        "message_id": _header(msg, "Message-ID") or fallback_key(raw),
+        "message_id": _message_id(msg) or fallback_key(raw),
         "uid": uid,
         "uidvalidity": uidvalidity,
         "raw": raw,
