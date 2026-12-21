@@ -182,6 +182,7 @@ def _pipeline(name: str, dest: str, source: str, collector: Any) -> dlt.Pipeline
         options["progress"] = collector
     return dlt.pipeline(
         name,
+        pipelines_dir=ledger.pipelines_dir(),
         destination=dest,
         staging=ledger.staging_for(dest),
         dataset_name=source,

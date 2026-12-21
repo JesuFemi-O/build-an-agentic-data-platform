@@ -218,7 +218,15 @@ def inbox(  # noqa: PLR0913 - each argument is one config key
     if max_messages < 0:
         raise ValueError("inbox: max_messages must be 0 (no cap) or more")
 
-    @dlt.resource(primary_key=PRIMARY_KEY, write_disposition="merge")
+    @dlt.resource(
+        primary_key=PRIMARY_KEY,
+        write_disposition="merge",
+        # An empty column in one load must still be created.
+        columns={
+            "text_plain": {"data_type": "text"},
+            "text_html": {"data_type": "text"},
+        },
+    )
     def emails() -> Iterator[list[dict[str, Any]]]:
         state = dlt.current.resource_state()
         with imap.session(host, email_account, password, timeout) as client:

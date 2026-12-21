@@ -5,19 +5,11 @@ import logging
 from datetime import date
 
 import pytest
+from conftest import ACCOUNTS, DEST, PASSWORDS
 from typer.testing import CliRunner
 
 from ingestion import factory, logs
 from ingestion.cli import app
-from tests.test_inbox_source import (  # noqa: F401 - boxes is a fixture
-    ACCOUNTS,
-    DEST,
-    FOOD,
-    PASSWORDS,
-    RIDE,
-    boxes,
-    use_config,
-)
 
 runner = CliRunner()
 SECRETS = [*PASSWORDS.values(), *ACCOUNTS.values()]
@@ -156,7 +148,7 @@ def test_json_prints_the_load_info(pipeline_env):
     assert "ok:" not in result.stdout
 
 
-def test_inbox_logs_the_funnel_batches_and_count(boxes, caplog):  # noqa: F811
+def test_inbox_logs_the_funnel_batches_and_count(boxes, caplog):
     box = boxes["personal"]
     box.fill("ride", "ride", "food", "ride")
     with caplog.at_level(logging.INFO, logger=logs.LOGGER):
@@ -171,14 +163,14 @@ def test_inbox_logs_the_funnel_batches_and_count(boxes, caplog):  # noqa: F811
     assert "[inbox personal] read 2 messages" in text
 
 
-def test_inbox_first_run_has_no_cursor(boxes, caplog):  # noqa: F811
+def test_inbox_first_run_has_no_cursor(boxes, caplog):
     boxes["personal"].fill("ride", "food")
     with caplog.at_level(logging.INFO, logger=logs.LOGGER):
         factory.run("inbox", "personal", DEST)
     assert "[inbox personal/ride] 1 found, 1 new (no cursor yet)" in caplog.text
 
 
-def test_no_log_line_holds_a_credential(boxes, caplog):  # noqa: F811
+def test_no_log_line_holds_a_credential(boxes, caplog):
     for name in ("personal", "work"):
         boxes[name].fill("ride", "food")
     with caplog.at_level(logging.DEBUG, logger=logs.LOGGER):
@@ -188,7 +180,7 @@ def test_no_log_line_holds_a_credential(boxes, caplog):  # noqa: F811
     assert [s for s in SECRETS if s in caplog.text] == []
 
 
-def test_a_since_run_logs_found_and_no_cursor(boxes, caplog):  # noqa: F811
+def test_a_since_run_logs_found_and_no_cursor(boxes, caplog):
     boxes["personal"].fill("ride", "food")
     with caplog.at_level(logging.INFO, logger=logs.LOGGER):
         factory.run("inbox", "personal", DEST, since=date(2020, 1, 1))
