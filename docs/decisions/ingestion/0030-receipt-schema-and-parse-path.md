@@ -1,7 +1,7 @@
 ---
 id: "0030"
 title: Receipt schema and parse path
-status: proposed
+status: accepted
 date: 2026-12-21
 domain: ingestion
 supersedes: ["0008"]  # the transformer and the table location only. The rest of 0008 stays
