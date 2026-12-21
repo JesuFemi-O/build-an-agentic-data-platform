@@ -12,12 +12,17 @@ domains) and an optional `subject` list. Each group has its own cursor, the
 highest UID it has read. A new group, or a group whose filter changed, starts
 at UID 1. The other groups keep their cursors. A removed group is no longer
 read. Its state stays and its rows stay. A new UIDVALIDITY or folder resets
-every group. With `since`, every group reads from that date and no cursor moves.
+every group.
+
+With `since`, every group reads from that date and no cursor moves. A `since`
+run on a new inbox therefore sets no cursors. The next normal run reads the
+whole history once, and merge removes the duplicates.
 
 Each message loads once, merged on `(inbox_id, message_id)`. `sender_group` is
 the first group, in config order, whose filter matches the From and Subject
-headers. If no filter matches the headers locally (Gmail search is broader), it
-is the first group whose search found the message in this run.
+headers. Gmail search is broader than this local match (it also reads display
+names, for example). A message that Gmail finds but no local filter matches
+gets `sender_group = "unmatched"`, so a parser never gets the wrong sender.
 
 dlt's own `incremental` drops rows below its last value, so it cannot reload
 a group or backfill with `since`. The cursors are kept by hand in resource state.
@@ -44,6 +49,7 @@ log = logging.getLogger(__name__)
 
 PRIMARY_KEY = ("inbox_id", "message_id")
 GROUP_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+UNMATCHED = "unmatched"
 
 
 @dataclass(frozen=True)
@@ -61,7 +67,10 @@ class SenderGroup:
     @property
     def fingerprint(self) -> str:
         """A short hash of the filter. Order and case do not change it."""
-        spec = [sorted(v.lower() for v in self.senders), sorted(self.subjects)]
+        spec = [
+            sorted(v.lower() for v in self.senders),
+            sorted(v.lower() for v in self.subjects),
+        ]
         return hashlib.sha256(json.dumps(spec).encode()).hexdigest()[:16]
 
     def matches(self, sender: str | None, subject: str | None) -> bool:
@@ -86,7 +95,7 @@ def parse_groups(senders: dict[str, Any]) -> list[SenderGroup]:
         raise ValueError("inbox: configure at least one [sources.inbox.senders.*]")
     groups = []
     for name, spec in senders.items():
-        if not GROUP_NAME.match(name):
+        if not GROUP_NAME.match(name) or name == UNMATCHED:
             raise ValueError(f"inbox: bad sender group name {name!r}")
         extra = set(spec) - {"from", "subject"}
         if extra:
@@ -140,12 +149,12 @@ def save_cursors(
         }
 
 
-def first_group(row: dict[str, Any], groups: list[SenderGroup], found_by: str) -> str:
+def first_group(row: dict[str, Any], groups: list[SenderGroup]) -> str:
     """Return the first group whose filter matches the row's headers."""
     for group in groups:
         if group.matches(row["sender"], row["subject"]):
             return group.name
-    return found_by
+    return UNMATCHED
 
 
 def _starts(
@@ -195,15 +204,12 @@ def inbox(  # noqa: PLR0913 - each argument is one config key
                 g.name: imap.search(client, g.query, starts[g.name], since)
                 for g in groups
             }
-            found_by: dict[int, str] = {}
-            for group in groups:
-                for uid in found[group.name]:
-                    found_by.setdefault(uid, group.name)
-            log.info("inbox %s: %d messages to read", inbox_id, len(found_by))
-            for batch in imap.fetch(client, sorted(found_by), batch_size):
+            uids = sorted(set().union(*found.values()))
+            log.info("inbox %s: %d messages to read", inbox_id, len(uids))
+            for batch in imap.fetch(client, uids, batch_size):
                 rows = [to_row(raw, inbox_id, uid, mailbox[0]) for uid, raw in batch]
                 for row in rows:
-                    row["sender_group"] = first_group(row, groups, found_by[row["uid"]])
+                    row["sender_group"] = first_group(row, groups)
                 yield rows
             if since is None:
                 save_cursors(state, mailbox, groups, found)

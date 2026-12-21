@@ -209,9 +209,9 @@ def _run() -> None:
 
 def test_first_run_loads_every_match(boxes, tmp_path):
     box = boxes["personal"]
-    box.fill("ride", "food", "ride")
+    box.fill("ride", "food", "ride", "ride.example")  # Gmail finds 4, no filter does
     _run()
-    assert _groups(tmp_path) == [(1, "ride"), (2, "food"), (3, "ride")]
+    assert [g for _, g in _groups(tmp_path)] == ["ride", "food", "ride", "unmatched"]
     assert _rows(tmp_path)[0][:2] == ("personal", "<receipt-1@example.com>")
     assert box.fetches == 2  # batch_size is 2
     assert box.starts() == {"ride": 1, "food": 1}
@@ -320,7 +320,12 @@ def test_senders_is_not_an_instance_but_an_instance_can_set_it(boxes, tmp_path):
     assert _rows(tmp_path)[0][4] == "shop"
 
 
-def test_gmail_query_folder_and_date_are_formatted():
+def test_imap_helpers_format_and_log_out(monkeypatch):
+    client = FakeImap(Mailbox())
+    monkeypatch.setattr(imap, "login", lambda *args: client)
+    with pytest.raises(RuntimeError), imap.session("h", "a", "p"):
+        raise RuntimeError("boom")
+    assert client.logged_out
     assert imap.quote("[Gmail]/All Mail") == '"[Gmail]/All Mail"'
     assert imap.quote('a "b" \\c') == '"a \\"b\\" \\\\c"'
     assert imap.imap_date(date(2024, 2, 3)) == "03-Feb-2024"
@@ -336,13 +341,16 @@ def test_gmail_query_folder_and_date_are_formatted():
 def test_groups_are_checked_and_fingerprinted():
     with pytest.raises(ValueError, match="unknown keys"):
         parse_groups({"ride": {"from": ["x.example"], "to": ["y"]}})
-    with pytest.raises(ValueError, match="group name"):
-        parse_groups({"Ride": {"from": ["x.example"]}})
+    for name in ("Ride", "unmatched"):
+        with pytest.raises(ValueError, match="group name"):
+            parse_groups({name: {"from": ["x.example"]}})
     with pytest.raises(ValueError, match="at least one"):
         parse_groups({})
     a = SenderGroup("g", ("A.example", "b.example"))
     assert a.fingerprint == SenderGroup("g", ("b.example", "a.example")).fingerprint
     assert a.fingerprint != SenderGroup("g", ("a.example",)).fingerprint
+    b, c = (SenderGroup("g", ("a.example",), (s,)) for s in ("Alert", "ALERT"))
+    assert b.fingerprint == c.fingerprint
     assert a.matches("X <bill@mail.a.example>", None)
     assert not a.matches("X <bill@nota.example>", None)
 
@@ -372,14 +380,6 @@ def test_failed_run_keeps_the_cursors(boxes, tmp_path, status):
     _run()
     assert box.starts()["ride"] == 3
     assert [r[2] for r in _rows(tmp_path)] == [1, 2, 3, 4, 5]
-
-
-def test_session_logs_out_after_an_error(monkeypatch):
-    client = FakeImap(Mailbox())
-    monkeypatch.setattr(imap, "login", lambda *args: client)
-    with pytest.raises(RuntimeError), imap.session("h", "a", "p"):
-        raise RuntimeError("boom")
-    assert client.logged_out
 
 
 def test_no_credential_in_logs_rows_or_files(boxes, tmp_path, caplog):

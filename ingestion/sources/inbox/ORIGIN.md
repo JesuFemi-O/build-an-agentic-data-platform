@@ -4,7 +4,7 @@
 - **Upstream:** `dlt-hub/verified-sources`, path `sources/inbox`.
 - **Commit:** `77333016a2037bc9a95d54942cdf46ed2a117133` (`master` on 2026-12-21). The last commit that changed `sources/inbox` is `039bbadab63982d12971abd8fff35e197367a6c3`.
 - **Licence:** Apache 2.0.
-- **How we copied it:** `gh api` read the files at that commit. We did not run `dlt init`, because it rewrites `.dlt/secrets.toml`.
+- **How we copied it:** `gh api` read the files at that commit. We did not run `dlt init`, because it rewrites `.dlt/secrets.toml`. Issue #43 decides how to copy verified sources from now on.
 
 ## What we kept
 
