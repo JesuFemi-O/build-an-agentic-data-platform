@@ -7,8 +7,8 @@ Config for an instance comes from `[sources.inbox.<instance>]`, with shared
 defaults in `[sources.inbox]`.
 
 The cursor is the highest loaded UID. It lives in resource state with the
-folder's UIDVALIDITY. A UID is only valid with its UIDVALIDITY, so a change
-resets the cursor and the next run reloads the folder. Merge on
+folder, the query and the folder's UIDVALIDITY. A change to any of the three
+resets the cursor, and the next run reads every match again. Merge on
 `(inbox_id, message_id)` removes the duplicates.
 
 dlt's own `incremental` drops rows below its last value, so it cannot reload
@@ -32,17 +32,28 @@ log = logging.getLogger(__name__)
 PRIMARY_KEY = ("inbox_id", "message_id")
 
 
-def start_uid(state: dict[str, Any], uidvalidity: int) -> int:
-    """Return the first UID to read. A new UIDVALIDITY starts again from 1."""
-    if state.get("uidvalidity") != uidvalidity:
+# A cursor is only valid for the folder, query and UIDVALIDITY it was read with.
+SCOPE_KEYS = ("uidvalidity", "folder", "query")
+
+
+def changed_scope(state: dict[str, Any], scope: dict[str, Any]) -> list[str]:
+    """Return the scope keys that differ from the stored cursor. Empty if none."""
+    if "last_uid" not in state:
+        return []
+    return [key for key in SCOPE_KEYS if state.get(key) != scope[key]]
+
+
+def start_uid(state: dict[str, Any], scope: dict[str, Any]) -> int:
+    """Return the first UID to read. A new scope starts again from 1."""
+    if "last_uid" not in state or changed_scope(state, scope):
         return 1
-    return int(state.get("last_uid", 0)) + 1
+    return int(state["last_uid"]) + 1
 
 
-def save_cursor(state: dict[str, Any], uidvalidity: int, last_uid: int) -> None:
+def save_cursor(state: dict[str, Any], scope: dict[str, Any], last_uid: int) -> None:
     """Store the cursor. Call it only after the rows up to `last_uid` are yielded."""
-    if state.get("uidvalidity") != uidvalidity:
-        state["uidvalidity"] = uidvalidity
+    if "last_uid" not in state or changed_scope(state, scope):
+        state.update(scope)
         state["last_uid"] = 0
     state["last_uid"] = max(int(state["last_uid"]), last_uid)
 
@@ -55,6 +66,7 @@ def inbox(  # noqa: PLR0913 - each argument is one config key
     folder: str = dlt.config.value,
     query: str = dlt.config.value,
     batch_size: int = 100,
+    timeout: float = 60.0,
     email_account: TSecretStrValue = dlt.secrets.value,
     password: TSecretStrValue = dlt.secrets.value,
 ) -> DltResource:
@@ -68,16 +80,23 @@ def inbox(  # noqa: PLR0913 - each argument is one config key
     @dlt.resource(primary_key=PRIMARY_KEY, write_disposition="merge")
     def emails() -> Iterator[list[dict[str, Any]]]:
         state = dlt.current.resource_state()
-        with imap.session(host, email_account, password) as client:
-            uidvalidity = imap.open_folder(client, folder)
-            first = start_uid(state, uidvalidity)
-            if since is None and first == 1 and state.get("last_uid"):
-                log.info("inbox %s: UIDVALIDITY changed, reloading", inbox_id)
+        with imap.session(host, email_account, password, timeout) as client:
+            scope = {
+                "uidvalidity": imap.open_folder(client, folder),
+                "folder": folder,
+                "query": query,
+            }
+            first = start_uid(state, scope)
+            if since is None and (changed := changed_scope(state, scope)):
+                log.info(
+                    "inbox %s: %s changed, reloading", inbox_id, ", ".join(changed)
+                )
             uids = imap.search(client, query, start_uid=first, since=since)
             log.info("inbox %s: %d messages to read", inbox_id, len(uids))
             for batch in imap.fetch(client, uids, batch_size):
+                uidvalidity = scope["uidvalidity"]
                 yield [to_row(raw, inbox_id, uid, uidvalidity) for uid, raw in batch]
                 if since is None and batch:
-                    save_cursor(state, uidvalidity, batch[-1][0])
+                    save_cursor(state, scope, batch[-1][0])
 
     return emails

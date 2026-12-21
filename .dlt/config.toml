@@ -30,3 +30,5 @@ host = "imap.gmail.com"
 folder = "[Gmail]/All Mail"
 query = "from:uber.com OR from:glovoapp.com"
 batch_size = 100
+# Seconds to wait for the IMAP server before a run fails.
+timeout = 60

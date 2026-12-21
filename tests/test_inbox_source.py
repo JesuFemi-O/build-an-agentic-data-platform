@@ -25,6 +25,8 @@ from ingestion import factory, ledger
 from ingestion.sources.inbox import imap
 
 DEST = "raw_dev"
+QUERY = "from:uber.com OR from:glovoapp.com"
+NARROW = "from:uber.com"
 PASSWORDS = {"personal": "fake-pw-Q7zXk2", "work": "fake-pw-M4vRt9"}
 ACCOUNTS = {"personal": "inbox-one@example.com", "work": "inbox-two@example.com"}
 
@@ -38,6 +40,7 @@ host = "imap.example.com"
 folder = "[Gmail]/All Mail"
 query = "from:uber.com OR from:glovoapp.com"
 batch_size = 2
+timeout = 5
 
 [sources.inbox.personal]
 email_account = "{ACCOUNTS["personal"]}"
@@ -68,6 +71,11 @@ class Mailbox:
     messages: dict[int, tuple[date, bytes]] = field(default_factory=dict)
     searches: list[tuple] = field(default_factory=list)
     fetches: int = 0
+    # UIDs that only the broad QUERY matches, not NARROW.
+    broad_only: set[int] = field(default_factory=set)
+    uid_after_body: bool = False
+    # (fetch number, status): answer that FETCH with a NO or BAD status.
+    fail_fetch: tuple[int, str] | None = None
 
     def add(self, uid: int, n: int, day: date = date(2024, 6, 1)) -> None:
         self.messages[uid] = (day, make_email(n, day))
@@ -94,8 +102,11 @@ class FakeImap:
 
     def _search(self, *args: str):
         self.box.searches.append(args)
-        assert args[:2] == ("X-GM-RAW", '"from:uber.com OR from:glovoapp.com"')
+        assert args[0] == "X-GM-RAW"
+        assert args[1] in (f'"{QUERY}"', f'"{NARROW}"')
         uids = sorted(self.box.messages)
+        if args[1] == f'"{NARROW}"':
+            uids = [u for u in uids if u not in self.box.broad_only]
         if args[2] == "SINCE":
             since = _parse(args[3])
             uids = [u for u in uids if self.box.messages[u][0] >= since]
@@ -108,10 +119,16 @@ class FakeImap:
     def _fetch(self, uid_set: str, items: str):
         assert items == "(UID BODY.PEEK[])"
         self.box.fetches += 1
+        if self.box.fail_fetch and self.box.fail_fetch[0] == self.box.fetches:
+            return self.box.fail_fetch[1], [b"server error"]
         data: list = []
         for i, uid in enumerate(int(u) for u in uid_set.split(",")):
             raw = self.box.messages[uid][1]
-            data += [(f"{i + 1} (UID {uid} BODY[] {{{len(raw)}}}".encode(), raw), b")"]
+            if self.box.uid_after_body:
+                head, tail = f"{i + 1} (BODY[] {{{len(raw)}}}", f" UID {uid})"
+            else:
+                head, tail = f"{i + 1} (UID {uid} BODY[] {{{len(raw)}}}", ")"
+            data += [(head.encode(), raw), tail.encode()]
         return "OK", data
 
     def logout(self) -> None:
@@ -134,8 +151,8 @@ def boxes(tmp_path, monkeypatch) -> dict[str, Mailbox]:
     mailboxes = {name: Mailbox() for name in ACCOUNTS}
     by_account = {ACCOUNTS[n]: (PASSWORDS[n], box) for n, box in mailboxes.items()}
 
-    def fake_login(host: str, email_account: str, password: str) -> FakeImap:
-        assert host == "imap.example.com"
+    def fake_login(host: str, email_account: str, password: str, timeout: float):
+        assert (host, timeout) == ("imap.example.com", 5)
         expected, box = by_account[email_account]
         assert password == expected
         return FakeImap(box)
@@ -275,3 +292,52 @@ def test_no_credential_in_logs_rows_or_files(boxes, tmp_path, caplog):
         and re.search("|".join(map(re.escape, secrets)).encode(), path.read_bytes())
     ]
     assert leaks == []
+
+
+def test_query_change_reloads_older_matches(boxes, tmp_path, monkeypatch, caplog):
+    box = boxes["personal"]
+    for uid in (1, 2, 3):
+        box.add(uid, uid)
+    box.broad_only = {1}
+    monkeypatch.setenv("SOURCES__INBOX__PERSONAL__QUERY", NARROW)
+    factory.run("inbox", "personal", DEST)
+    assert [r[2] for r in _rows(tmp_path)] == [2, 3]
+    # A broader query must find UID 1, which is below the cursor.
+    monkeypatch.delenv("SOURCES__INBOX__PERSONAL__QUERY")
+    with caplog.at_level(logging.INFO):
+        factory.run("inbox", "personal", DEST)
+    assert "query changed, reloading" in caplog.text
+    assert box.searches[-1][2:] == ("UID", "1:*")
+    assert [r[2] for r in _rows(tmp_path)] == [1, 2, 3]
+
+
+def test_uid_after_the_body_is_read(boxes, tmp_path):
+    boxes["personal"].uid_after_body = True
+    for uid in (5, 7):
+        boxes["personal"].add(uid, uid)
+    factory.run("inbox", "personal", DEST)
+    assert [r[2] for r in _rows(tmp_path)] == [5, 7]
+
+
+def test_fetch_without_uid_fails():
+    with pytest.raises(imap.ImapError, match="no UID"):
+        imap._parse_fetch([(b"1 (BODY[] {1}", b"x"), b")"])
+
+
+@pytest.mark.parametrize("status", ["NO", "BAD"])
+def test_failed_run_keeps_the_cursor(boxes, tmp_path, status):
+    box = boxes["personal"]
+    for uid in (1, 2):
+        box.add(uid, uid)
+    factory.run("inbox", "personal", DEST)
+    for uid in (3, 4, 5):
+        box.add(uid, uid)
+    # The first batch (3, 4) is read, then the second FETCH fails.
+    box.fail_fetch = (box.fetches + 2, status)
+    with pytest.raises(Exception, match="IMAP FETCH failed"):
+        factory.run("inbox", "personal", DEST)
+    assert ledger.read_runs(DEST, last=1)[0]["status"] == "failed"
+    box.fail_fetch = None
+    factory.run("inbox", "personal", DEST)
+    assert box.searches[-1][3] == "3:*"
+    assert [r[2] for r in _rows(tmp_path)] == [1, 2, 3, 4, 5]

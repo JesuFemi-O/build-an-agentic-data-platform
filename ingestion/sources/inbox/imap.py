@@ -20,17 +20,24 @@ class ImapError(RuntimeError):
     """The IMAP server answered a command with a status other than OK."""
 
 
-def login(host: str, email_account: str, password: str) -> imaplib.IMAP4:
-    """Open an SSL connection and log in with an app password."""
-    client = imaplib.IMAP4_SSL(host)
+def login(
+    host: str, email_account: str, password: str, timeout: float
+) -> imaplib.IMAP4:
+    """Open an SSL connection and log in with an app password.
+
+    `timeout` (seconds) applies to the connection and to every later read.
+    """
+    client = imaplib.IMAP4_SSL(host, timeout=timeout)
     client.login(email_account, password)
     return client
 
 
 @contextmanager
-def session(host: str, email_account: str, password: str) -> Iterator[imaplib.IMAP4]:
+def session(
+    host: str, email_account: str, password: str, timeout: float = 60.0
+) -> Iterator[imaplib.IMAP4]:
     """Log in, yield the client, and always log out."""
-    client = login(host, email_account, password)
+    client = login(host, email_account, password, timeout)
     try:
         yield client
     finally:
@@ -87,17 +94,29 @@ def search(
     return uids if since is not None else [u for u in uids if u >= start_uid]
 
 
+def _uid_near(data: Sequence, i: int) -> int:
+    """Return the UID for the message at `data[i]`.
+
+    Servers may send `UID n` before the body (in the tuple header) or after it
+    (in the bytes item that closes the message).
+    """
+    texts = [data[i][0]]
+    if i + 1 < len(data) and isinstance(data[i + 1], bytes):
+        texts.append(data[i + 1])
+    for text in texts:
+        match = UID_IN_FETCH.search(text)
+        if match is not None:
+            return int(match.group(1))
+    raise ImapError("FETCH response has no UID")
+
+
 def _parse_fetch(data: Sequence) -> list[tuple[int, bytes]]:
     """Return (uid, raw message) pairs from a UID FETCH response."""
-    messages = []
-    for part in data:
-        if not isinstance(part, tuple):
-            continue
-        match = UID_IN_FETCH.search(part[0])
-        if match is None:
-            raise ImapError("FETCH response has no UID")
-        messages.append((int(match.group(1)), part[1]))
-    return messages
+    return [
+        (_uid_near(data, i), part[1])
+        for i, part in enumerate(data)
+        if isinstance(part, tuple)
+    ]
 
 
 def fetch(
