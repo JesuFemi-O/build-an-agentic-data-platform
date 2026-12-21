@@ -29,13 +29,13 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0017](serving/0017-dives-as-code-with-blueprints.md) | Dives as code with MotherDuck Blueprints | serving | accepted | — |
 | [0018](agents/0018-agent-kits-and-own-dlt-skill.md) | Use open-licensed agent kits and write our own dlt skill | agents | accepted | D9 |
 | [0019](agents/0019-agent-evals-after-metrics.md) | Write agent evals once metrics exist | agents | accepted | D13 |
-| [0020](ingestion/0020-source-contract.md) | One source contract for core, verified and custom sources | ingestion | accepted, partly superseded by [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) (copy step) | C15 |
+| [0020](ingestion/0020-source-contract.md) | One source contract for core, verified and custom sources | ingestion | accepted, partly superseded by [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) (copy step) and [0029](ingestion/0029-rename-instance-to-profile.md) (name) | C15 |
 | [0021](platform/0021-writing-style-and-pr-template.md) | Simplified Technical English and a capped PR template | platform | accepted | — |
 | [0022](platform/0022-licences.md) | MIT for code, CC BY 4.0 for documentation | platform | accepted | — |
 | [0023](platform/0023-issues-first-workflow.md) | Every PR links an issue, and no PR closes without a comment | platform | accepted | — |
 | [0024](platform/0024-stable-readmes.md) | The root README is stable, and folder READMEs have one fixed purpose | platform | accepted | — |
 | [0025](agents/0025-agent-team.md) | A team of project agents does the build work, and a human merges | agents | accepted | — |
 | [0026](platform/0026-file-length-limits.md) | File length limits, and tests that enforce file and PR size | platform | accepted | — |
-| [0027](ingestion/0027-cli-name-and-packaging.md) | Name the CLI and package the project | ingestion | accepted | D15 |
+| [0027](ingestion/0027-cli-name-and-packaging.md) | Name the CLI and package the project | ingestion | accepted, partly superseded by [0029](ingestion/0029-rename-instance-to-profile.md) (name) | D15 |
 | [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) | Copy verified sources at a pinned commit, never with dlt init | ingestion | accepted | D14 |
 | [0029](ingestion/0029-rename-instance-to-profile.md) | Rename "instance" to "profile" | ingestion | proposed | D15 |

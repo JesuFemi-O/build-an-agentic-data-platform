@@ -34,7 +34,7 @@ tests/       tests and redacted fixtures
 - `config.toml` is committed; `secrets.toml` and `.env` never are. Every variable is listed in `.env.example` with a fake value.
 - **Pipelines are assembled at run time** ([ADR 0009](docs/decisions/ingestion/0009-runtime-pipeline-factory.md)):
   - Sources are `@dlt.source` functions in `ingestion/sources/<name>/`, registered in one explicit dict. Resources are nouns (`emails`, `parsed_receipts`) and live with their source.
-  - One source profile per inbox, via `source.clone(section=...)`. A profile maps to one credential section, `[sources.<source>.<profile>]` ([ADR 0029](docs/decisions/ingestion/0029-rename-instance-to-profile.md)).
+  - One source profile per inbox, via `source.clone(name=<profile>, section=<source>)`. A profile maps to one credential section, `[sources.<source>.<profile>]` ([ADR 0029](docs/decisions/ingestion/0029-rename-instance-to-profile.md)).
   - Destinations are dlt **named destinations** (`raw_dev`, `raw_prod`) configured in toml. Never hard-code a destination in a source.
   - Never call `dlt.pipeline()` directly. Use the factory, which names pipelines `{source}__{profile}__{destination}` and writes the run ledger. Changing a pipeline name resets incremental state.
   - Resources use `write_disposition="merge"` on a stable key. Emails are keyed on `(inbox_id, message_id)`.

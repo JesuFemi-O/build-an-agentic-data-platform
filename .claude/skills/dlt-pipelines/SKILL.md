@@ -15,7 +15,7 @@ See [ADR 0009](../../../docs/decisions/ingestion/0009-runtime-pipeline-factory.m
 | --- | --- | --- |
 | **Source** | `ingestion/sources/<name>/__init__.py`, a `@dlt.source` function | Registered in the one registry dict. Knows nothing about destinations. |
 | **Resource** | Same module as its source | Named as a noun (`emails`, `parsed_receipts`). `write_disposition="merge"` with a stable `primary_key`. |
-| **Source profile** | `config.toml` section, e.g. `[sources.inbox.personal]` | Created with `source.clone(section="personal")`. One per inbox. Profile names are aliases, never email addresses. |
+| **Source profile** | `config.toml` section, e.g. `[sources.inbox.personal]` | Created with `source.clone(name=<profile>, section=<source>)`, e.g. `name="personal", section="inbox"`. One per inbox. Profile names are aliases, never email addresses. |
 | **Destination** | Named destination in toml, e.g. `[destination.raw_dev] destination_type = "duckdb"` | Code refers to it only by name (`raw_dev`, `raw_prod`). |
 | **Pipeline** | Built by the factory | Name is always `{source}__{profile}__{destination}`. Never call `dlt.pipeline()` yourself. |
 
