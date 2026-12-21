@@ -1,0 +1,72 @@
+"""Tests for decoding synthetic inbox messages into rows."""
+
+import hashlib
+from pathlib import Path
+
+from ingestion.sources.inbox.messages import to_row
+
+FIXTURES = Path(__file__).parent / "fixtures" / "inbox"
+
+
+def row(name: str) -> dict:
+    raw = (FIXTURES / name).read_bytes()
+    return to_row(raw, inbox_id="inbox-a", uid=7, uidvalidity=99)
+
+
+def test_multipart_has_both_parts_and_keeps_raw() -> None:
+    raw = (FIXTURES / "multipart.eml").read_bytes()
+    result = row("multipart.eml")
+    assert result["raw"] == raw
+    assert result["text_plain"].strip() == "Total: 1500 NGN"
+    assert "<p>Total: 1500 NGN</p>" in result["text_html"]
+    assert result["message_id"] == "<ord-1001@example.com>"
+
+
+def test_position_columns_are_passed_through() -> None:
+    result = row("multipart.eml")
+    assert (result["inbox_id"], result["uid"], result["uidvalidity"]) == (
+        "inbox-a",
+        7,
+        99,
+    )
+
+
+def test_only_four_headers_are_kept() -> None:
+    result = row("multipart.eml")
+    assert result["sender"] == "Shop Example <orders@example.com>"
+    assert result["subject"] == "Your order ORD-1001"
+    assert result["date"] == "Mon, 02 Mar 2026 10:15:00 +0000"
+    assert "reader@example.org" not in {v for k, v in result.items() if k != "raw"}
+
+
+def test_quoted_printable_utf8_naira() -> None:
+    html = row("qp_naira.eml")["text_html"]
+    assert "\u20a62,500 for order ORD-1002" in html
+    assert 'style="color:red"' in html
+
+
+def test_latin1_pound() -> None:
+    assert row("latin1_pound.eml")["text_plain"].strip() == "Total: \u00a312.50"
+
+
+def test_mixed_charsets_decode_per_part() -> None:
+    result = row("mixed_charsets.eml")
+    assert result["text_plain"].strip() == "Total: \u00a312.50 \u20ac 3"
+    assert "\u20a6900" in result["text_html"]
+
+
+def test_missing_message_id_uses_stable_hash() -> None:
+    raw = (FIXTURES / "no_message_id.eml").read_bytes()
+    expected = "sha256:" + hashlib.sha256(raw).hexdigest()
+    assert row("no_message_id.eml")["message_id"] == expected
+    assert row("no_message_id.eml")["message_id"] == expected
+
+
+def test_html_only_has_no_plain_text() -> None:
+    result = row("html_only.eml")
+    assert result["text_plain"] is None
+    assert "Only HTML here" in result["text_html"]
+
+
+def test_plain_only_has_no_html() -> None:
+    assert row("no_message_id.eml")["text_html"] is None
