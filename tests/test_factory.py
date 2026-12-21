@@ -1,4 +1,4 @@
-"""The pipeline factory derives names, finds instances and runs offline."""
+"""The pipeline factory derives names, finds profiles and runs offline."""
 
 import gzip
 import tomllib
@@ -27,46 +27,46 @@ def test_unknown_source_is_rejected(pipeline_env):
         factory.run("nope", None, DEST)
 
 
-def test_all_finds_two_instances(pipeline_env):
-    # `credentials` and `items` sub-tables in the config are not instances.
-    assert factory.list_instances("dummy") == ["a", "b"]
-    assert factory.resolve_instances("dummy", "all") == ["a", "b"]
+def test_all_finds_two_profiles(pipeline_env):
+    # `credentials` and `items` sub-tables in the config are not profiles.
+    assert factory.list_profiles("dummy") == ["a", "b"]
+    assert factory.resolve_profiles("dummy", "all") == ["a", "b"]
 
 
-def test_source_without_instances_uses_default(pipeline_env):
-    assert factory.resolve_instances("broken", "all") == ["default"]
-    assert factory.resolve_instances("broken", None) == ["default"]
+def test_source_without_profiles_uses_default(pipeline_env):
+    assert factory.resolve_profiles("broken", "all") == ["default"]
+    assert factory.resolve_profiles("broken", None) == ["default"]
 
 
-def test_missing_instances_key_means_default(pipeline_env):
-    assert factory.list_instances("unlisted") == ["default"]
+def test_missing_profiles_key_means_default(pipeline_env):
+    assert factory.list_profiles("unlisted") == ["default"]
 
 
-def test_instances_key_can_come_from_env(pipeline_env, monkeypatch):
-    monkeypatch.setenv("SOURCES__UNLISTED__INSTANCES", '["x", "y"]')
-    assert factory.list_instances("unlisted") == ["x", "y"]
+def test_profiles_key_can_come_from_env(pipeline_env, monkeypatch):
+    monkeypatch.setenv("SOURCES__UNLISTED__PROFILES", '["x", "y"]')
+    assert factory.list_profiles("unlisted") == ["x", "y"]
 
 
 @pytest.mark.parametrize(
     ("value", "match"),
     [
-        ('["Work"]', "bad instance name"),
-        ('["1st"]', "bad instance name"),
-        ('["my-inbox"]', "bad instance name"),
-        ('["a__b"]', "bad instance name"),
-        ('["all"]', "bad instance name"),
+        ('["Work"]', "bad profile name"),
+        ('["1st"]', "bad profile name"),
+        ('["my-inbox"]', "bad profile name"),
+        ('["a__b"]', "bad profile name"),
+        ('["all"]', "bad profile name"),
         ('["a", "a"]', "repeat"),
     ],
 )
-def test_bad_instance_names_are_rejected(pipeline_env, monkeypatch, value, match):
-    monkeypatch.setenv("SOURCES__UNLISTED__INSTANCES", value)
+def test_bad_profile_names_are_rejected(pipeline_env, monkeypatch, value, match):
+    monkeypatch.setenv("SOURCES__UNLISTED__PROFILES", value)
     with pytest.raises(ValueError, match=match):
-        factory.list_instances("unlisted")
+        factory.list_profiles("unlisted")
 
 
 @pytest.mark.parametrize("name", ["credentials", "items", "c", "default"])
-def test_unknown_instance_is_rejected(pipeline_env, name):
-    with pytest.raises(ValueError, match="has no instance"):
+def test_unknown_profile_is_rejected(pipeline_env, name):
+    with pytest.raises(ValueError, match="has no profile"):
         factory.run("dummy", name, DEST)
     assert ledger.read_runs(DEST) == []
 
@@ -76,35 +76,35 @@ def test_run_rejects_all(pipeline_env):
         factory.run("dummy", "all", DEST)
 
 
-def test_instance_config_overrides_shared_default(pipeline_env):
+def test_profile_config_overrides_shared_default(pipeline_env):
     spec = factory.get_spec("dummy")
     assert len(list(factory.build_source(spec, "a", None).resources["items"])) == 2
     assert len(list(factory.build_source(spec, "zzz", None).resources["items"])) == 3
 
 
-def test_run_all_loads_every_instance_into_one_dataset(pipeline_env):
+def test_run_all_loads_every_profile_into_one_dataset(pipeline_env):
     infos = factory.run_all("dummy", "all", DEST)
     assert len(infos) == 2
     names = [i.pipeline.pipeline_name for i in infos]
     assert names == ["dummy__a__raw_dev", "dummy__b__raw_dev"]
-    # The key holds the instance, so instances never overwrite each other.
+    # The key holds the profile, so profiles never overwrite each other.
     assert _count(pipeline_env, "dummy.items") == 6
 
 
-def test_all_instances_share_one_schema(pipeline_env):
+def test_all_profiles_share_one_schema(pipeline_env):
     factory.run_all("dummy", "all", DEST)
     sql = "select distinct schema_name from dummy._dlt_loads"
     with duckdb.connect(str(pipeline_env / "data" / "raw_dev.duckdb")) as con:
         assert con.execute(sql).fetchall() == [("dummy",)]
 
 
-def test_run_all_runs_every_instance_then_raises(pipeline_env, monkeypatch):
-    # A bad config value makes instance `a` fail. Instance `b` still runs.
+def test_run_all_runs_every_profile_then_raises(pipeline_env, monkeypatch):
+    # A bad config value makes profile `a` fail. Profile `b` still runs.
     monkeypatch.setenv("SOURCES__DUMMY__A__ROWS", "not-a-number")
-    with pytest.raises(factory.RunsFailed, match="instances failed: a$") as err:
+    with pytest.raises(factory.RunsFailed, match="profiles failed: a$") as err:
         factory.run_all("dummy", "all", DEST)
     assert list(err.value.errors) == ["a"]
-    runs = {r["instance"]: r["status"] for r in ledger.read_runs(DEST)}
+    runs = {r["profile"]: r["status"] for r in ledger.read_runs(DEST)}
     assert runs == {"a": "failed", "b": "succeeded"}
     assert _count(pipeline_env, "dummy.items") == 4
 

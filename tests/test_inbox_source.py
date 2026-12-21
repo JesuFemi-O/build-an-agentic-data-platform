@@ -34,7 +34,7 @@ BASE = f"""
 [destination.raw_dev]
 destination_type = "duckdb"
 [sources.inbox]
-instances = ["personal", "work"]
+profiles = ["personal", "work"]
 host = "imap.example.com"
 folder = "[Gmail]/All Mail"
 batch_size = 2
@@ -168,7 +168,7 @@ class FakeImap:
 
 @pytest.fixture
 def boxes(tmp_path, monkeypatch) -> dict[str, Mailbox]:
-    """Run with a tmp DuckDB, test config and one fake mailbox per instance."""
+    """Run with a tmp DuckDB, test config and one fake mailbox per profile."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DLT_DATA_DIR", str(tmp_path / "dlt_data"))
     db = str(tmp_path / "data" / "raw.duckdb")
@@ -230,7 +230,7 @@ def test_each_group_reads_only_new_uids(boxes, tmp_path):
     assert len(_rows(tmp_path)) == 4
 
 
-def test_instances_with_the_same_uids_do_not_collide(boxes, tmp_path):
+def test_profiles_with_the_same_uids_do_not_collide(boxes, tmp_path):
     # Same UIDs and the same Message-IDs in two inboxes.
     for name in ("personal", "work"):
         boxes[name].fill("ride", "ride")
@@ -309,10 +309,10 @@ def test_a_message_in_two_groups_loads_once_with_the_first(boxes, tmp_path):
     assert _groups(tmp_path) == [(1, "alerts"), (2, "ride")]
 
 
-def test_senders_is_not_an_instance_but_an_instance_can_set_it(boxes, tmp_path):
-    assert factory.list_instances("inbox") == ["personal", "work"]
-    with pytest.raises(ValueError, match="has no instance"):
-        factory.resolve_instances("inbox", "senders")
+def test_senders_is_not_a_profile_but_a_profile_can_set_it(boxes, tmp_path):
+    assert factory.list_profiles("inbox") == ["personal", "work"]
+    with pytest.raises(ValueError, match="has no profile"):
+        factory.resolve_profiles("inbox", "senders")
     boxes["work"].fill("shop")
     with use_config(RIDE + SHOP.replace("inbox.senders", "inbox.work.senders")):
         factory.run("inbox", "work", DEST)

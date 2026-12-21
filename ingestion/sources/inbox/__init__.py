@@ -2,9 +2,9 @@
 
 Adapted from dlt's verified inbox source. See ORIGIN.md for the upstream commit.
 
-One instance reads one inbox. `inbox_id` is the instance name, never an address.
-Config for an instance comes from `[sources.inbox.<instance>]`, with shared
-defaults in `[sources.inbox]`. An instance with its own `senders` table uses
+One profile reads one inbox. `inbox_id` is the profile name, never an address.
+Config for a profile comes from `[sources.inbox.<profile>]`, with shared
+defaults in `[sources.inbox]`. A profile with its own `senders` table uses
 only that table.
 
 Sender groups: `[sources.inbox.senders.<group>]` has `from` (addresses or
@@ -176,7 +176,7 @@ def _starts(
 
 @dlt.source(name="inbox")
 def inbox(  # noqa: PLR0913 - each argument is one config key
-    instance: str | None = None,
+    profile: str | None = None,
     since: date | None = None,
     host: str = dlt.config.value,
     folder: str = dlt.config.value,
@@ -187,7 +187,7 @@ def inbox(  # noqa: PLR0913 - each argument is one config key
     password: TSecretStrValue = dlt.secrets.value,
 ) -> DltResource:
     """Return the `emails` resource for one inbox."""
-    inbox_id = instance or "default"
+    inbox_id = profile or "default"
     groups = parse_groups(senders)
 
     @dlt.resource(primary_key=PRIMARY_KEY, write_disposition="merge")

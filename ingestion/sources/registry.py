@@ -12,7 +12,7 @@ from ingestion.sources.inbox import inbox
 Kind = Literal["core", "verified", "custom"]
 KINDS: tuple[str, ...] = get_args(Kind)
 
-# build(instance, since) returns a configured source. It never names a destination.
+# build(profile, since) returns a configured source. It never names a destination.
 BuildFn = Callable[[str | None, date | None], DltSource]
 
 
@@ -23,7 +23,7 @@ class SourceSpec:
     name: str
     kind: Kind
     build: BuildFn
-    instances: bool = False
+    profiles: bool = False
     upstream: str | None = None
 
     def __post_init__(self) -> None:
@@ -42,7 +42,7 @@ SOURCES: dict[str, SourceSpec] = {
         name="inbox",
         kind="verified",
         build=inbox,
-        instances=True,
+        profiles=True,
         upstream=INBOX_UPSTREAM,
     ),
 }
