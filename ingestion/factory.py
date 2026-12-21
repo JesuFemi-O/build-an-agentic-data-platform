@@ -1,16 +1,23 @@
 """The pipeline factory (ADR 0009): join a source instance to a named destination.
 
 Only this module and ledger.py call `dlt.pipeline()`.
+
+Instances are explicit: `[sources.<source>] instances = ["personal", "work"]`.
+Without that key the only instance is `default`.
+
+Each instance reads its config from `[sources.<source>.<instance>]` and falls
+back to `[sources.<source>]`. All instances load into one dataset, `<source>`,
+with one dlt schema, also named `<source>`. A schema per instance would give
+several schemas for the same tables, so their column types could drift apart.
+The pipeline name holds the instance, so incremental state stays separate.
 """
 
+import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
-from typing import Any
 
 import dlt
-from dlt.common.configuration.container import Container
-from dlt.common.configuration.specs.pluggable_run_context import PluggableRunContext
 from dlt.common.pipeline import LoadInfo
 from dlt.extract import DltSource
 from dlt.extract.decorators import DltSourceFactoryWrapper
@@ -20,6 +27,16 @@ from ingestion.sources.registry import SOURCES, SourceSpec
 
 ALL = "all"
 DEFAULT_INSTANCE = "default"
+
+log = logging.getLogger(__name__)
+
+
+class RunsFailed(RuntimeError):
+    """One or more instances failed in `run_all`. `errors` maps instance to error."""
+
+    def __init__(self, source: str, errors: dict[str, Exception]) -> None:
+        self.errors = errors
+        super().__init__(f"source {source!r}: instances failed: {', '.join(errors)}")
 
 
 def pipeline_name(source: str, instance: str, dest: str) -> str:
@@ -38,42 +55,40 @@ def get_spec(source: str) -> SourceSpec:
 
 
 def list_instances(source: str) -> list[str]:
-    """Return the instance names configured under `[sources.<source>]`.
-
-    An instance is a sub-table. Scalar keys are defaults that all instances share.
-    Instances set only in environment variables are not found.
-    """
+    """Return the instances listed in `sources.<source>.instances`, else `default`."""
     if not get_spec(source).instances:
         return [DEFAULT_INSTANCE]
-    providers = Container()[PluggableRunContext].providers.providers
-    found: set[str] = set()
-    for provider in providers:
-        value, _ = provider.get_value(source, Any, None, "sources")
-        if isinstance(value, Mapping):
-            found.update(k for k, v in value.items() if isinstance(v, Mapping))
-    return sorted(found)
+    names = dlt.config.get(f"sources.{source}.instances", list)
+    return [str(n) for n in names] if names else [DEFAULT_INSTANCE]
 
 
 def resolve_instances(source: str, instance: str | None) -> list[str]:
-    """Expand `all` to every configured instance. `None` means the default."""
+    """Expand `all` to every instance. `None` means `default`.
+
+    An instance name that is not configured raises `ValueError`.
+    """
+    known = list_instances(source)
     if instance == ALL:
-        names = list_instances(source)
-        if not names:
-            raise ValueError(f"source {source!r} has no instances in config")
-        return names
-    return [instance or DEFAULT_INSTANCE]
+        return known
+    name = instance or DEFAULT_INSTANCE
+    if name not in known:
+        raise ValueError(f"source {source!r} has no instance {name!r}. Known: {known}")
+    return [name]
 
 
 def build_source(spec: SourceSpec, instance: str, since: date | None) -> DltSource:
     """Build one source instance.
 
     A `@dlt.source` function is cloned so it reads `[sources.<source>.<instance>]`
-    first and falls back to `[sources.<source>]`. A plain function gets the
-    instance name and handles it itself.
+    first and falls back to `[sources.<source>]`. Its schema keeps the source
+    name. A plain function gets the instance name and handles it itself.
     """
     build = spec.build
     if isinstance(build, DltSourceFactoryWrapper):
         build = build.clone(name=instance, section=spec.name)
+        # clone() rejects a schema whose name differs from `name`, so the
+        # schema is set after the clone. dlt reads it when the source is built.
+        build.schema = dlt.Schema(spec.name)
     return build(instance, since)
 
 
@@ -98,6 +113,19 @@ def _error_text(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"[:2000]
 
 
+def _write_ledger(dest: str, record: ledger.RunRecord) -> None:
+    """Write the ledger row. A ledger failure never changes the run result."""
+    try:
+        ledger.write_run(dest, record)
+    except Exception as exc:
+        log.error(
+            "LEDGER WRITE FAILED for %s (run status %s): %s",
+            record.pipeline_name,
+            record.status,
+            _error_text(exc),
+        )
+
+
 def run(
     source: str,
     instance: str | None,
@@ -107,13 +135,14 @@ def run(
 ) -> LoadInfo:
     """Run one pipeline and write one ledger row, also when the run fails."""
     spec = get_spec(source)
-    instance = instance or DEFAULT_INSTANCE
+    if instance == ALL:
+        raise ValueError("run() takes one instance. Use run_all() for 'all'.")
+    (instance,) = resolve_instances(source, instance or DEFAULT_INSTANCE)
     name = pipeline_name(source, instance, dest)
     started_at = datetime.now(UTC)
     clock = time.monotonic()
-    pipeline = None
-    info = None
-    error = None
+    pipeline = info = error = None
+    succeeded = False
     try:
         pipeline = dlt.pipeline(name, destination=dest, dataset_name=source)
         ledger.ensure_duckdb_folder(pipeline)
@@ -121,26 +150,25 @@ def run(
         if resources:
             data = data.with_resources(*resources)
         info = pipeline.run(data)
+        succeeded = True
         return info
-    except Exception as exc:
+    except BaseException as exc:
         error = _error_text(exc)
         raise
     finally:
-        ledger.write_run(
-            dest,
-            ledger.RunRecord(
-                pipeline_name=name,
-                source=source,
-                instance=instance,
-                destination=dest,
-                started_at=started_at,
-                duration_s=round(time.monotonic() - clock, 3),
-                status="failed" if error else "succeeded",
-                error=error,
-                rows_by_table=_row_counts(pipeline, started_at),
-                load_id=_load_id(info),
-            ),
+        record = ledger.RunRecord(
+            pipeline_name=name,
+            source=source,
+            instance=instance,
+            destination=dest,
+            started_at=started_at,
+            duration_s=round(time.monotonic() - clock, 3),
+            status="succeeded" if succeeded else "failed",
+            error=error,
+            rows_by_table=_row_counts(pipeline, started_at),
+            load_id=_load_id(info),
         )
+        _write_ledger(dest, record)
 
 
 def run_all(
@@ -150,8 +178,18 @@ def run_all(
     resources: Sequence[str] | None = None,
     since: date | None = None,
 ) -> list[LoadInfo]:
-    """Run each instance that `instance` names. `all` runs every instance."""
-    return [
-        run(source, name, dest, resources=resources, since=since)
-        for name in resolve_instances(source, instance)
-    ]
+    """Run each instance that `instance` names. `all` runs every instance.
+
+    A failed instance does not stop the others. At the end, `RunsFailed` names
+    every failed instance.
+    """
+    infos: list[LoadInfo] = []
+    errors: dict[str, Exception] = {}
+    for name in resolve_instances(source, instance):
+        try:
+            infos.append(run(source, name, dest, resources=resources, since=since))
+        except Exception as exc:
+            errors[name] = exc
+    if errors:
+        raise RunsFailed(source, errors) from next(iter(errors.values()))
+    return infos

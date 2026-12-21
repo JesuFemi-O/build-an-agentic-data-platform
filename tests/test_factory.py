@@ -24,6 +24,7 @@ def test_unknown_source_is_rejected(pipeline_env):
 
 
 def test_all_finds_two_instances(pipeline_env):
+    # `credentials` and `items` sub-tables in the config are not instances.
     assert factory.list_instances("dummy") == ["a", "b"]
     assert factory.resolve_instances("dummy", "all") == ["a", "b"]
 
@@ -31,6 +32,27 @@ def test_all_finds_two_instances(pipeline_env):
 def test_source_without_instances_uses_default(pipeline_env):
     assert factory.resolve_instances("broken", "all") == ["default"]
     assert factory.resolve_instances("broken", None) == ["default"]
+
+
+def test_missing_instances_key_means_default(pipeline_env):
+    assert factory.list_instances("unlisted") == ["default"]
+
+
+def test_instances_key_can_come_from_env(pipeline_env, monkeypatch):
+    monkeypatch.setenv("SOURCES__UNLISTED__INSTANCES", '["x", "y"]')
+    assert factory.list_instances("unlisted") == ["x", "y"]
+
+
+@pytest.mark.parametrize("name", ["credentials", "items", "c", "default"])
+def test_unknown_instance_is_rejected(pipeline_env, name):
+    with pytest.raises(ValueError, match="has no instance"):
+        factory.run("dummy", name, DEST)
+    assert ledger.read_runs(DEST) == []
+
+
+def test_run_rejects_all(pipeline_env):
+    with pytest.raises(ValueError, match="run_all"):
+        factory.run("dummy", "all", DEST)
 
 
 def test_instance_config_overrides_shared_default(pipeline_env):
@@ -44,7 +66,25 @@ def test_run_all_loads_every_instance_into_one_dataset(pipeline_env):
     assert len(infos) == 2
     names = [i.pipeline.pipeline_name for i in infos]
     assert names == ["dummy__a__raw_dev", "dummy__b__raw_dev"]
-    # Both instances merge on `id`, so ids 1..4 remain.
+    # The key holds the instance, so instances never overwrite each other.
+    assert _count(pipeline_env, "dummy.items") == 6
+
+
+def test_all_instances_share_one_schema(pipeline_env):
+    factory.run_all("dummy", "all", DEST)
+    sql = "select distinct schema_name from dummy._dlt_loads"
+    with duckdb.connect(str(pipeline_env / "data" / "raw_dev.duckdb")) as con:
+        assert con.execute(sql).fetchall() == [("dummy",)]
+
+
+def test_run_all_runs_every_instance_then_raises(pipeline_env, monkeypatch):
+    # A bad config value makes instance `a` fail. Instance `b` still runs.
+    monkeypatch.setenv("SOURCES__DUMMY__A__ROWS", "not-a-number")
+    with pytest.raises(factory.RunsFailed, match="instances failed: a$") as err:
+        factory.run_all("dummy", "all", DEST)
+    assert list(err.value.errors) == ["a"]
+    runs = {r["instance"]: r["status"] for r in ledger.read_runs(DEST)}
+    assert runs == {"a": "failed", "b": "succeeded"}
     assert _count(pipeline_env, "dummy.items") == 4
 
 
@@ -72,3 +112,22 @@ def test_failed_run_writes_ledger_row_and_raises(pipeline_env):
     assert row["pipeline_name"] == "broken__default__raw_dev"
     assert "boom" in row["error"]
     assert row["load_id"] is None
+
+
+def test_ledger_failure_keeps_the_run_error(pipeline_env, monkeypatch, caplog):
+    monkeypatch.setattr(ledger, "write_run", _ledger_down)
+    with pytest.raises(Exception, match="boom"):
+        factory.run("broken", None, DEST)
+    assert "LEDGER WRITE FAILED" in caplog.text
+
+
+def test_ledger_failure_keeps_a_good_load(pipeline_env, monkeypatch, caplog):
+    monkeypatch.setattr(ledger, "write_run", _ledger_down)
+    info = factory.run("dummy", "a", DEST)
+    assert info.loads_ids
+    assert "LEDGER WRITE FAILED" in caplog.text
+    assert "status succeeded" in caplog.text
+
+
+def _ledger_down(dest, record):
+    raise OSError("ledger down")

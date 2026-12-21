@@ -14,12 +14,20 @@ from ingestion.sources import registry
 DEST = "raw_dev"
 
 # The dummy source has a shared default and two instances, `a` and `b`.
+# `credentials` and `items` are sub-tables, but they are not instances.
 TEST_CONFIG = """
 [destination.raw_dev]
 destination_type = "duckdb"
 
 [sources.dummy]
+instances = ["a", "b"]
 rows = 3
+
+[sources.dummy.credentials]
+token = "fake"
+
+[sources.dummy.items]
+note = "resource config"
 
 [sources.dummy.a]
 rows = 2
@@ -34,7 +42,7 @@ def dummy(instance: str | None = None, since=None, rows: int = dlt.config.value)
     """A source with one incremental resource. It yields `rows` items."""
 
     # dlt binds an incremental cursor through the parameter default.
-    @dlt.resource(primary_key="id", write_disposition="merge")
+    @dlt.resource(primary_key=("instance", "id"), write_disposition="merge")
     def items(cursor=dlt.sources.incremental("id", initial_value=0)):  # noqa: B008
         yield [{"id": i, "instance": instance} for i in range(1, rows + 1)]
 
@@ -74,6 +82,14 @@ def pipeline_env(tmp_path, monkeypatch):
         registry.SOURCES,
         "broken",
         registry.SourceSpec(name="broken", kind="custom", build=broken),
+    )
+    # Has instances, but no `instances` key in config.
+    monkeypatch.setitem(
+        registry.SOURCES,
+        "unlisted",
+        registry.SourceSpec(
+            name="unlisted", kind="custom", build=dummy, instances=True
+        ),
     )
     providers = ConfigProvidersContainer(
         [EnvironProvider(), StringTomlProvider(TEST_CONFIG)]
