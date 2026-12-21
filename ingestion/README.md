@@ -58,7 +58,7 @@ The export tool writes chosen emails as HTML files, so you can redact them into 
 uv run python -m ingestion.export_samples --db data/raw.duckdb personal:12:52793 secondary:12:2744
 ```
 
-It writes one `<inbox>_<uid>.html` per sample (the `text_html` column) into `data/redact/`, which git ignores. Use `--out DIR` for another folder. The tool opens the DuckDB file in read-only mode and refuses an `md:` path. It prints file paths and a count, never email content. An error prints its exception type only. It exits with a non-zero code if a sample is not found.
+It writes one `<inbox>_<uidvalidity>_<uid>.html` per sample (the `text_html` column) into `data/redact/`, which git ignores. The folder is fixed. The tool refuses to overwrite a file unless you pass `--force`, and it never writes through a symlink. The tool opens the DuckDB file in read-only mode and refuses an `md:` path. It prints file paths and a count, never email content. An error prints its exception type only. It exits with a non-zero code if a sample is not found.
 
 Only the maintainer runs it on real data. Agents never run it against the maintainer's database.
 

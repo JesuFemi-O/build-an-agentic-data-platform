@@ -7,10 +7,11 @@ and writes each `text_html` to a file, so redacting a fixture (ADR 0008, ADR
 Privacy boundary: the tool prints file paths and a count only, never email
 content. An error prints its type only, because a message can quote email text.
 The tool opens the local DuckDB file read-only and refuses a MotherDuck path.
-The default output folder `data/redact/` is git-ignored.
+The output folder is always `data/redact/`, which git ignores. The tool does
+not overwrite a file without `--force` and never writes through a symlink.
 
 Run it with
-`uv run python -m ingestion.export_samples [--db PATH] [--out DIR] SAMPLE...`.
+`uv run python -m ingestion.export_samples [--db PATH] [--force] SAMPLE...`.
 """
 
 import argparse
@@ -25,7 +26,7 @@ import duckdb
 
 from ingestion.templates import DB_ENV, DEFAULT_DB, check_local
 
-DEFAULT_OUT = "data/redact"
+OUT_DIR = Path("data/redact")
 QUERY = (
     "select text_html from inbox.emails "
     "where inbox_id = ? and uidvalidity = ? and uid = ?"
@@ -42,7 +43,7 @@ class Sample(NamedTuple):
 
     @property
     def filename(self) -> str:
-        return f"{self.inbox_id}_{self.uid}.html"
+        return f"{self.inbox_id}_{self.uidvalidity}_{self.uid}.html"
 
 
 def parse_sample(text: str) -> Sample:
@@ -54,6 +55,19 @@ def parse_sample(text: str) -> Sample:
         return Sample(parts[0], int(parts[1]), int(parts[2]))
     except ValueError:
         raise ValueError("uidvalidity and uid must be integers") from None
+
+
+def refusals(samples: Sequence[Sample], out: Path, force: bool) -> list[str]:
+    """Return a reason for each target that the tool must not write."""
+    reasons = []
+    if out.is_symlink():
+        reasons.append(f"{out} is a symlink")
+    for path in sorted({out / s.filename for s in samples}):
+        if path.is_symlink():
+            reasons.append(f"{path} is a symlink")
+        elif path.exists() and not force:
+            reasons.append(f"{path} exists (use --force to overwrite)")
+    return reasons
 
 
 def export(db: str, samples: Sequence[Sample], out: Path) -> tuple[list[Path], int]:
@@ -83,7 +97,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get(DB_ENV, DEFAULT_DB),
         help=f"Local DuckDB file (default: ${DB_ENV} or {DEFAULT_DB}).",
     )
-    parser.add_argument("--out", default=DEFAULT_OUT, help="Output folder.")
+    parser.add_argument(
+        "--force", action="store_true", help=f"Overwrite files in {OUT_DIR}/."
+    )
     parser.add_argument("samples", nargs="+", metavar="SAMPLE")
     return parser
 
@@ -97,8 +113,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    if reasons := refusals(samples, OUT_DIR, args.force):
+        print("\n".join(f"error: {reason}" for reason in reasons), file=sys.stderr)
+        return 1
     try:
-        written, missing = export(args.db, samples, Path(args.out))
+        written, missing = export(args.db, samples, OUT_DIR)
     except Exception as exc:
         # The exception type only: a message can quote email text.
         print(f"error: {type(exc).__name__} reading {args.db}", file=sys.stderr)
