@@ -7,6 +7,7 @@ from typing import Literal, get_args
 
 from dlt.extract import DltSource
 
+from ingestion.sources.csv_demo import csv_demo
 from ingestion.sources.inbox import inbox
 
 Kind = Literal["core", "verified", "custom"]
@@ -44,5 +45,11 @@ SOURCES: dict[str, SourceSpec] = {
         build=inbox,
         profiles=True,
         upstream=INBOX_UPSTREAM,
+    ),
+    "csv_demo": SourceSpec(
+        name="csv_demo",
+        kind="core",
+        build=csv_demo,
+        upstream="dlt.sources.filesystem",
     ),
 }

@@ -44,3 +44,10 @@ from = ["uber.com"]
 
 [sources.inbox.senders.glovo]
 from = ["glovoapp.com"]
+
+# The csv_demo source (ADR 0020): CSV files read with dlt's core filesystem
+# source. bucket_url can be a local folder or a cloud bucket URL.
+[sources.csv_demo]
+# Demo data: a synthetic fixture. Point this at your own folder or bucket.
+bucket_url = "tests/fixtures/csv_demo"
+file_glob = "*.csv"
