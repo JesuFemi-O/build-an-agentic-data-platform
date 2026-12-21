@@ -20,3 +20,23 @@ destination_type = "motherduck"
 #
 # [ingestion.destinations.raw_redshift]
 # staging = "s3_stage"
+
+# The inbox source (ADR 0006, ADR 0007). Shared defaults for every instance.
+# An instance can override any key in [sources.inbox.<instance>].
+# Credentials go in .dlt/secrets.toml or env vars, never here. See .env.example.
+[sources.inbox]
+instances = ["personal"]
+host = "imap.gmail.com"
+folder = "[Gmail]/All Mail"
+batch_size = 100
+# Seconds to wait for the IMAP server before a run fails.
+timeout = 60
+
+# Sender groups. Each group has its own UID cursor and names the
+# `sender_group` column. `from` holds addresses or domains. An optional
+# `subject` list narrows the group. A new group backfills only itself.
+[sources.inbox.senders.uber]
+from = ["uber.com"]
+
+[sources.inbox.senders.glovo]
+from = ["glovoapp.com"]

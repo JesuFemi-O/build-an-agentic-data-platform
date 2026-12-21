@@ -7,6 +7,8 @@ from typing import Literal, get_args
 
 from dlt.extract import DltSource
 
+from ingestion.sources.inbox import inbox
+
 Kind = Literal["core", "verified", "custom"]
 KINDS: tuple[str, ...] = get_args(Kind)
 
@@ -31,4 +33,16 @@ class SourceSpec:
             raise ValueError(f"source {self.name!r}: {self.kind} sources need upstream")
 
 
-SOURCES: dict[str, SourceSpec] = {}
+INBOX_UPSTREAM = (
+    "dlt-hub/verified-sources sources/inbox @ 77333016a2037bc9a95d54942cdf46ed2a117133"
+)
+
+SOURCES: dict[str, SourceSpec] = {
+    "inbox": SourceSpec(
+        name="inbox",
+        kind="verified",
+        build=inbox,
+        instances=True,
+        upstream=INBOX_UPSTREAM,
+    ),
+}
