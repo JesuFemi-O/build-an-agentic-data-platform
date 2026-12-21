@@ -45,7 +45,7 @@ Follow [ADR 0020](../../../docs/decisions/ingestion/0020-source-contract.md). Fi
 | An Excel file | `core` | `filesystem(...)` plus a small transformer that reads the bytes with pandas or openpyxl |
 | A REST API | `core` | `from dlt.sources.rest_api import rest_api_source` with a config dict (client, auth, paginator, resources) |
 | A SQL database | `core` | `from dlt.sources.sql_database import sql_database` |
-| Something `dlt-hub/verified-sources` covers (Google Sheets, Stripe, Notion, …) | `verified` | `uv run dlt init <name> duckdb`, then move the code into `ingestion/sources/<name>/` and write `ORIGIN.md` with the upstream path and commit |
+| Something `dlt-hub/verified-sources` covers (Google Sheets, Stripe, Notion, …) | `verified` | Never run `dlt init` here ([ADR 0028](../../../docs/decisions/ingestion/0028-copy-verified-sources-at-a-pinned-commit.md)). Fetch `sources/<name>/` at a commit SHA with `gh api`, put it in `ingestion/sources/<name>/`, write `ORIGIN.md` (repo, path, SHA, date), and set `upstream` to `dlt-hub/verified-sources:sources/<name>@<sha>` |
 | Anything else | `custom` | Your own `@dlt.source` |
 
 Then, for every kind:
