@@ -42,9 +42,9 @@ Use these words with these meanings only.
 | --- | --- |
 | source | A dlt source: a function that yields one or more resources |
 | resource | One stream of rows inside a source |
-| instance | One configured copy of a source, for example one inbox |
+| profile | One configured copy of a source, for example one inbox. It maps to one credential section |
 | destination | A named place that dlt loads data into (`raw_dev`, `raw_prod`) |
-| pipeline | A source instance joined to a destination by the factory |
+| pipeline | A source profile joined to a destination by the factory |
 | load | Move data into a destination with dlt |
 | run | Execute a pipeline once. A run writes one ledger row |
 | parse | Turn an email body into a `Receipt` |
