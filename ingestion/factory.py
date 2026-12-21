@@ -109,7 +109,7 @@ def resolve_profiles(source: str, profile: str | None) -> list[str]:
 
 
 def build_source(spec: SourceSpec, profile: str, since: date | None) -> DltSource:
-    """Build one source profile.
+    """Build the source for one profile.
 
     A `@dlt.source` function is cloned so it reads `[sources.<source>.<profile>]`
     first and falls back to `[sources.<source>]`. Its schema keeps the source

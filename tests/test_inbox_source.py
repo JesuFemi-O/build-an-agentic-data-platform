@@ -309,7 +309,7 @@ def test_a_message_in_two_groups_loads_once_with_the_first(boxes, tmp_path):
     assert _groups(tmp_path) == [(1, "alerts"), (2, "ride")]
 
 
-def test_senders_is_not_an_profile_but_an_profile_can_set_it(boxes, tmp_path):
+def test_senders_is_not_a_profile_but_a_profile_can_set_it(boxes, tmp_path):
     assert factory.list_profiles("inbox") == ["personal", "work"]
     with pytest.raises(ValueError, match="has no profile"):
         factory.resolve_profiles("inbox", "senders")
