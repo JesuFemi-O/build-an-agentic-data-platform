@@ -16,7 +16,7 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0004](platform/0004-local-duckdb-dev-motherduck-prod.md) | Local DuckDB for dev, MotherDuck for prod | platform | accepted | D4 |
 | [0005](platform/0005-defer-synthetic-dataset.md) | Defer the synthetic public dataset | platform | accepted | D7 |
 | [0006](ingestion/0006-read-gmail-over-imap.md) | Read Gmail over IMAP with app passwords | ingestion | accepted | D1 |
-| [0007](ingestion/0007-own-the-inbox-source.md) | Own the inbox source, starting from dlt's copy | ingestion | accepted | D14 |
+| [0007](ingestion/0007-own-the-inbox-source.md) | Own the inbox source, starting from dlt's copy | ingestion | accepted, partly superseded by [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) (copy step) | D14 |
 | [0008](ingestion/0008-parse-receipts-in-python.md) | Parse receipts in Python right after extract | ingestion | accepted | D2 |
 | [0009](ingestion/0009-runtime-pipeline-factory.md) | Assemble pipelines at run time with a factory and CLI | ingestion | accepted | D15 |
 | [0010](warehouse/0010-raw-and-analytics-databases.md) | Separate raw and analytics databases | warehouse | accepted | — |
@@ -29,7 +29,7 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0017](serving/0017-dives-as-code-with-blueprints.md) | Dives as code with MotherDuck Blueprints | serving | accepted | — |
 | [0018](agents/0018-agent-kits-and-own-dlt-skill.md) | Use open-licensed agent kits and write our own dlt skill | agents | accepted | D9 |
 | [0019](agents/0019-agent-evals-after-metrics.md) | Write agent evals once metrics exist | agents | accepted | D13 |
-| [0020](ingestion/0020-source-contract.md) | One source contract for core, verified and custom sources | ingestion | accepted | C15 |
+| [0020](ingestion/0020-source-contract.md) | One source contract for core, verified and custom sources | ingestion | accepted, partly superseded by [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) (copy step) | C15 |
 | [0021](platform/0021-writing-style-and-pr-template.md) | Simplified Technical English and a capped PR template | platform | accepted | — |
 | [0022](platform/0022-licences.md) | MIT for code, CC BY 4.0 for documentation | platform | accepted | — |
 | [0023](platform/0023-issues-first-workflow.md) | Every PR links an issue, and no PR closes without a comment | platform | accepted | — |
@@ -37,3 +37,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0025](agents/0025-agent-team.md) | A team of project agents does the build work, and a human merges | agents | accepted | — |
 | [0026](platform/0026-file-length-limits.md) | File length limits, and tests that enforce file and PR size | platform | accepted | — |
 | [0027](ingestion/0027-cli-name-and-packaging.md) | Name the CLI and package the project | ingestion | accepted | D15 |
+| [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) | Copy verified sources at a pinned commit, never with dlt init | ingestion | proposed | D14 |
