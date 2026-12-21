@@ -2,9 +2,10 @@
 
 from datetime import UTC, datetime, timedelta
 
+import duckdb
 from conftest import DEST
 
-from ingestion import ledger
+from ingestion import factory, ledger
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -57,3 +58,20 @@ def test_row_round_trips(pipeline_env):
     assert row["rows_by_table"] == {"items": 1}
     assert row["duration_s"] == 1.5
     assert row["started_at"] == T0 + timedelta(minutes=1)
+
+
+def test_each_checkout_writes_to_its_own_database(pipeline_env, monkeypatch):
+    """Issue #59: with one shared dlt data folder, run B must not use A's database."""
+    monkeypatch.setenv("DESTINATION__RAW_DEV__CREDENTIALS", "data/raw.duckdb")
+    for name in ("a", "b"):
+        checkout = pipeline_env / name
+        checkout.mkdir()
+        monkeypatch.chdir(checkout)
+        monkeypatch.setattr(ledger, "ROOT", checkout)
+        factory.run("dummy", "a", DEST)
+    for name in ("a", "b"):
+        database = str(pipeline_env / name / "data" / "raw.duckdb")
+        with duckdb.connect(database, read_only=True) as con:
+            runs = con.execute("select count(*) from _ops.runs").fetchone()
+            items = con.execute("select count(*) from dummy.items").fetchone()
+        assert (runs, items) == ((1,), (2,)), name
