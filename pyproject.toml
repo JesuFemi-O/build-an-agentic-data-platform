@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "A teachable data platform built from receipt emails."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "beautifulsoup4>=4.15.0",
     "dlt[duckdb]>=1.33",
     "duckdb<2",
     "typer>=0.29.5",
