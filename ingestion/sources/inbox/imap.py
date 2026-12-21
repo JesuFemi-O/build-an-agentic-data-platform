@@ -58,6 +58,26 @@ def imap_date(day: date) -> str:
     return f"{day.day:02d}-{MONTHS[day.month - 1]}-{day.year}"
 
 
+def _term(field: str, values: Sequence[str]) -> str:
+    """Return `(field:"a" OR field:"b")`. Gmail has no escape inside a phrase."""
+    for value in values:
+        if (
+            not value.strip()
+            or any(c in value for c in '"\\')
+            or not value.isprintable()
+        ):
+            raise ValueError(f"bad {field} value {value!r}: no quotes or backslashes")
+    return "(" + " OR ".join(f'{field}:"{v}"' for v in values) + ")"
+
+
+def gmail_query(senders: Sequence[str], subjects: Sequence[str] = ()) -> str:
+    """Build an X-GM-RAW query: any sender, and any subject when given."""
+    if not senders:
+        raise ValueError("a sender group needs at least one `from` value")
+    query = _term("from", senders)
+    return f"{query} {_term('subject', subjects)}" if subjects else query
+
+
 def _check(status: str, data: list, command: str) -> None:
     if status != "OK":
         raise ImapError(f"IMAP {command} failed: {data[-1]!r}")

@@ -9,7 +9,7 @@
 ## What we kept
 
 - The IMAP plumbing: log in over SSL, select the folder read-only, `UID SEARCH`, then `UID FETCH` in batches.
-- An incremental cursor on the IMAP UID.
+- An incremental cursor on the IMAP UID, now one per sender group.
 
 ## What we changed ([ADR 0007](../../../docs/decisions/ingestion/0007-own-the-inbox-source.md))
 
@@ -17,9 +17,9 @@
 | --- | --- |
 | Three resources: `uids`, `messages`, `attachments` | One resource, `emails` |
 | Key on `message_uid` | Merge on `(inbox_id, message_id)`. UIDs repeat across inboxes |
-| `incremental("message_uid")` | Cursor and `uidvalidity` in resource state. A new `uidvalidity` reloads |
+| `incremental("message_uid")` | One UID cursor per sender group in resource state. A new or changed group restarts at UID 1. A new `uidvalidity` or folder resets every group |
 | No `uidvalidity` | Read after `EXAMINE`, stored on every row |
-| `INBOX`, `FROM` filters, invalid `OR` for 3+ senders | `[Gmail]/All Mail` and one `X-GM-RAW` query from config |
+| `INBOX`, `FROM` filters, invalid `OR` for 3+ senders | `[Gmail]/All Mail`. One `X-GM-RAW` query per named sender group. Each row has `sender_group` |
 | `start_date` always in the search | `since` only for a backfill. It does not move the cursor |
 | Only `text/plain`, decoded as UTF-8, errors ignored | Raw message, plus `text_html` and `text_plain` with each part's charset (`messages.py`) |
 | Every header as a column | `From`, `Subject`, `Date`, `Message-ID` only |
