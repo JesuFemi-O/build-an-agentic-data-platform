@@ -87,14 +87,13 @@ def test_failed_run_prints_the_cause(pipeline_env):
     assert "boom" in result.output
 
 
-def test_runs_with_an_unreadable_ledger_prints_one_error(pipeline_env, monkeypatch):
-    def fail(dest, last):
-        raise OSError("ledger offline")
-
-    monkeypatch.setattr("ingestion.cli.ledger.read_runs", fail)
+def test_runs_with_an_unreadable_ledger_prints_one_error(pipeline_env):
+    db = pipeline_env / "data" / "raw_dev.duckdb"
+    db.parent.mkdir()
+    db.write_text("not a duckdb file")
     result = runner.invoke(app, ["runs"])
     assert result.exit_code == 1
-    assert "cannot read the run ledger: OSError: ledger offline" in result.output
+    assert "cannot read the run ledger" in result.output
     assert "Traceback" not in result.output
 
 
@@ -102,8 +101,16 @@ def test_dest_names_come_from_config(pipeline_env):
     # raw_staged exists only in test config. It has no SQL, so `runs` fails
     # later, at the ledger read, not at name validation.
     result = runner.invoke(app, ["runs", "--dest", "raw_staged"])
-    assert "unknown destination" not in result.output
+    assert result.exit_code == 1
+    assert "cannot read the run ledger" in result.output
     bad = runner.invoke(app, ["runs", "--dest", "nowhere"])
     assert bad.exit_code != 0
     assert "raw_dev" in bad.output
     assert "raw_staged" in bad.output
+
+
+@pytest.mark.parametrize("name", ["local_stage", "motherduck", "credentials"])
+def test_staging_and_type_level_names_are_not_destinations(pipeline_env, name):
+    result = runner.invoke(app, ["runs", "--dest", name])
+    assert result.exit_code == 2
+    assert "unknown destination" in result.output

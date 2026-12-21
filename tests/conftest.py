@@ -28,6 +28,10 @@ completed_prob = 1.0
 [destination.local_stage]
 destination_type = "filesystem"
 
+# A type-level section: not a destination name.
+[destination.motherduck.credentials]
+database = "fake"
+
 [ingestion.destinations.raw_staged]
 staging = "local_stage"
 

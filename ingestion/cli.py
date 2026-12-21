@@ -20,19 +20,35 @@ app = typer.Typer(
 )
 
 
-def destinations() -> list[str]:
-    """Return the destination names in `[destination.*]` across config providers.
+def _config_tables(key: str, *sections: str) -> list[Mapping[str, Any]]:
+    """Return the `key` table from each config provider that has one."""
+    providers = Container()[PluggableRunContext].providers.providers
+    values = (p.get_value(key, Any, None, *sections)[0] for p in providers)
+    return [v for v in values if isinstance(v, Mapping)]
 
-    Only names are read, never values. Destinations set only in environment
+
+def destinations() -> list[str]:
+    """Return the names of `[destination.<name>]` tables that set `destination_type`.
+
+    A name used as a `staging` value under `[ingestion.destinations.*]` is not
+    a target. Only the names are kept. Destinations set only in environment
     variables are not found.
     """
-    providers = Container()[PluggableRunContext].providers.providers
-    found: set[str] = set()
-    for provider in providers:
-        value, _ = provider.get_value("destination", Any, None)
-        if isinstance(value, Mapping):
-            found.update(k for k, v in value.items() if isinstance(v, Mapping))
-    return sorted(found)
+    named: set[str] = set()
+    for table in _config_tables("destination"):
+        named.update(
+            k
+            for k, v in table.items()
+            if isinstance(v, Mapping) and "destination_type" in v
+        )
+    staging: set[str] = set()
+    for table in _config_tables("destinations", "ingestion"):
+        staging.update(
+            str(v["staging"])
+            for v in table.values()
+            if isinstance(v, Mapping) and "staging" in v
+        )
+    return sorted(named - staging)
 
 
 def _check_dest(dest: str) -> str:
