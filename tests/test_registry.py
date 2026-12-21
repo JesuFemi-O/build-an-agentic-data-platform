@@ -9,8 +9,12 @@ def _build(instance, since):
     raise NotImplementedError
 
 
-def test_registry_starts_empty():
-    assert SOURCES == {}
+def test_registry_holds_the_inbox_source():
+    assert list(SOURCES) == ["inbox"]
+    spec = SOURCES["inbox"]
+    assert (spec.name, spec.kind, spec.instances) == ("inbox", "verified", True)
+    assert "sources/inbox" in spec.upstream
+    assert "77333016a2037bc9a95d54942cdf46ed2a117133" in spec.upstream
 
 
 def test_custom_source_needs_no_upstream():
