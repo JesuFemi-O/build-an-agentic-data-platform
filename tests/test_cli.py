@@ -74,3 +74,9 @@ def test_bad_since_exits_non_zero(pipeline_env):
 def test_failed_run_exits_non_zero_and_is_in_the_ledger(pipeline_env):
     assert runner.invoke(app, ["run", "broken"]).exit_code == 1
     assert '"status": "failed"' in runner.invoke(app, ["runs"]).output
+
+
+def test_unknown_instance_exits_non_zero(pipeline_env):
+    result = runner.invoke(app, ["run", "dummy", "--instance", "zzz"])
+    assert result.exit_code == 1
+    assert "no instance" in result.output
