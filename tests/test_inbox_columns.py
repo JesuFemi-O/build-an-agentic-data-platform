@@ -4,12 +4,12 @@ from datetime import date
 from email.message import EmailMessage
 
 import duckdb
-from test_inbox_source import DEST, boxes  # noqa: F401 - boxes is a fixture
+from conftest import DEST
 
 from ingestion import factory
 
 
-def test_text_columns_exist_when_a_load_has_no_plain_text(boxes, tmp_path):  # noqa: F811
+def test_text_columns_exist_when_a_load_has_no_plain_text(boxes, tmp_path):
     msg = EmailMessage()
     msg["From"] = "Receipts <noreply@ride.example>"
     msg["Subject"] = "Html only"

@@ -13,6 +13,7 @@ from typing import Any, Literal
 import dlt
 from dlt.destinations.exceptions import DatabaseUndefinedRelation
 
+ROOT = Path(__file__).resolve().parents[1]
 DATASET = "_ops"
 TABLE = "runs"
 COLUMNS = (
@@ -77,12 +78,14 @@ def staging_for(dest: str) -> str | None:
 
 
 def pipelines_dir() -> str:
-    """Return this checkout's folder for dlt pipeline state: `data/pipelines/`.
+    """Return the repo's folder for dlt pipeline state: `<repo>/data/pipelines/`.
 
-    dlt defaults to `~/.dlt/pipelines/`, which every checkout shares. With an
-    empty folder dlt restores the state (cursors) from the destination.
+    It follows the repo, not the current folder. dlt defaults to
+    `~/.dlt/pipelines/`, which every checkout shares. dlt also records the
+    folder of the first run, and resolves a relative database path against it.
+    With an empty folder dlt restores the state (cursors) from the destination.
     """
-    return str(Path(dlt.current.run_context().run_dir).resolve() / "data" / "pipelines")
+    return str(ROOT / "data" / "pipelines")
 
 
 def ledger_pipeline(dest: str) -> dlt.Pipeline:
