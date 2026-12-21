@@ -292,17 +292,18 @@ def test_no_credential_in_logs_rows_or_files(boxes, tmp_path, caplog):
 
 def test_a_large_backfill_finishes_over_several_runs(boxes, tmp_path, caplog):
     box = boxes["personal"]
-    box.fill("ride", "food", "ride", "food", "ride")
+    box.fill("ride", "ride", "food", "ride", "ride", "ride")
     with use_config(RIDE + FOOD, cap=2), caplog.at_level(logging.INFO):
         for _ in range(4):
             _run()
-    assert "stopped at max_messages=2, 3 messages left. Run again" in caplog.text
-    assert "1 messages left" in caplog.text
-    assert _loaded(4) == [2, 2, 1, 0]
-    # No duplicates and no gaps: each UID is fetched once, in order.
-    assert box.fetched == [1, 2, 3, 4, 5]
-    assert [r[2] for r in _rows(tmp_path)] == [1, 2, 3, 4, 5]
-    assert box.starts() == {"ride": 6, "food": 5}
+    left = "[ride] stopped at max_messages=2, messages left: %d. Run again"
+    assert left % 3 in caplog.text and left % 1 in caplog.text
+    assert "[food] stopped" not in caplog.text
+    assert _loaded(4) == [3, 2, 1, 0]
+    # No duplicates and no gaps: each UID is fetched once.
+    assert box.fetched == [1, 2, 3, 4, 5, 6]
+    assert [r[2] for r in _rows(tmp_path)] == [1, 2, 3, 4, 5, 6]
+    assert box.starts() == {"ride": 7, "food": 4}
 
 
 @pytest.mark.parametrize("status", ["NO", "BAD"])
@@ -322,30 +323,29 @@ def test_a_failed_run_keeps_the_earlier_capped_progress(boxes, tmp_path, status)
     assert [r[2] for r in _rows(tmp_path)] == [1, 2, 3, 4, 5, 6]
 
 
-def test_a_window_moves_each_group_cursor(boxes, tmp_path):
+def test_each_group_has_its_own_window(boxes, tmp_path):
     box = boxes["personal"]
     box.fill("ride", "ride", "food", "ride", "food", "shop")
-    with use_config(RIDE + FOOD + SHOP, cap=3):
-        _run()  # window 1-3: ride to 2, food to 3, shop keeps 0
-        _run()  # window 4-6
-        assert box.starts() == {"ride": 3, "food": 4, "shop": 1}
+    with use_config(RIDE + FOOD + SHOP, cap=2):
+        _run()  # ride reads 1, 2. Food reads 3, 5. Shop reads 6
+        _run()  # ride reads 4
+        assert box.starts() == {"ride": 3, "food": 6, "shop": 7}
         _run()
         assert box.starts() == {"ride": 5, "food": 6, "shop": 7}
-    # A new group backfills in windows. Ride has a new UID above the window.
-    box.fill("bank", "bank", "ride")
+    # A new group backfills, and new ride mail does not wait for it.
+    box.fill("bank", "bank", "ride", "bank")
     bank = SHOP.replace("shop", "bank")
     with use_config(RIDE + FOOD + SHOP + bank, cap=2):
-        _run()  # window 7-8: only bank moves
-        _run()  # window 9: only ride moves
-        assert box.starts() == {"ride": 5, "food": 6, "shop": 7, "bank": 9}
-        _run()
+        _run()  # bank reads 7, 8. Ride reads 9 in the same run
+        assert box.fetched[-3:] == [7, 8, 9]
+        _run()  # bank reads 10
         assert box.starts() == {"ride": 10, "food": 6, "shop": 7, "bank": 9}
-        # A new UIDVALIDITY resets every group, and the cap still applies.
+        # A new UIDVALIDITY resets every group, and each cap still applies.
         box.uidvalidity = 2
         _run()
         assert box.starts() == {"ride": 1, "food": 1, "shop": 1, "bank": 1}
-    assert _loaded(4) == [2, 1, 0, 2]
-    assert box.fetched == [*range(1, 10), 1, 2]
+    assert _loaded(6) == [5, 1, 0, 3, 1, 7]
+    assert box.fetched == [1, 2, 3, 5, 6, 4, 7, 8, 9, 10, 1, 2, 3, 5, 6, 7, 8]
 
 
 def test_since_is_capped_and_moves_no_cursor(boxes, tmp_path, monkeypatch, caplog):
@@ -354,7 +354,7 @@ def test_since_is_capped_and_moves_no_cursor(boxes, tmp_path, monkeypatch, caplo
     with use_config(RIDE + FOOD, cap=2), caplog.at_level(logging.INFO):
         for _ in range(2):
             factory.run("inbox", "personal", DEST, since=date(2024, 1, 1))
-        assert "1 messages left. A since run moves no cursor" in caplog.text
+        assert "messages left: 1. A since run moves no cursor" in caplog.text
         assert box.fetched == [1, 2, 1, 2]
         # A profile section overrides the shared cap. 0 means no cap.
         monkeypatch.setenv("SOURCES__INBOX__PERSONAL__MAX_MESSAGES", "0")

@@ -14,18 +14,21 @@ at UID 1. The other groups keep their cursors. A removed group is no longer
 read. Its state stays and its rows stay. A new UIDVALIDITY or folder resets
 every group.
 
-Run size: `max_messages` (default 2000, 0 for no cap) limits one run. A run
-reads the lowest N UIDs of all groups' new UIDs. Each group's cursor then
-moves to its highest UID inside that window. A group with nothing in the
-window keeps its cursor. dlt keeps rows and state only when a run succeeds, so
-a large backfill makes progress over several runs, and a failure loses only
-the current window. A run that stops at the cap logs how many messages are left.
+Run size: `max_messages` (default 2000, 0 for no cap) applies per group per
+run. Each group reads the lowest N of its own new UIDs, and its cursor moves to
+the highest UID it read. So a backfilling group does not hold back new mail of
+the other groups. The run fetches the union of the groups' windows once. dlt
+keeps rows and state only when a run succeeds. A large backfill therefore makes
+progress over several runs, and a failure loses only the current run. A group
+that stops at the cap logs how many messages are left. A normal run continues
+where the last one stopped.
 
 With `since`, every group reads from that date and no cursor moves. A `since`
 run on a new inbox therefore sets no cursors. The next normal run reads the
 whole history once, and merge removes the duplicates. The cap applies to a
-`since` run too. It reads the oldest N UIDs, and a repeat run with the same
-date reads the same N again. Use a later date, or set `max_messages = 0` for
+`since` run too. Each group reads its oldest N UIDs. A `since` run does not
+continue where the last one stopped: a repeat run with the same date reads the
+same N again. Use a later date, or set `max_messages = 0` for
 that run (for example `SOURCES__INBOX__MAX_MESSAGES=0`).
 
 Each message loads once, merged on `(inbox_id, message_id)`. `sender_group` is
@@ -151,19 +154,17 @@ def save_cursors(
     state: dict[str, Any],
     mailbox: tuple[int, str],
     groups: list[SenderGroup],
-    found: dict[str, list[int]],
-    cutoff: int,
+    read: dict[str, list[int]],
 ) -> None:
     """Store each group's cursor after every row of the run is yielded.
 
-    `cutoff` is the highest UID the run read. The run reads the union of the
-    groups' UIDs in order, so every found UID up to `cutoff` is loaded.
+    `read` holds each group's window. A window is the lowest UIDs of the
+    group's own search, so the cursor never passes a UID the group did not read.
     """
     if "uidvalidity" not in state or mailbox_changed(state, *mailbox):
         state.update(uidvalidity=mailbox[0], folder=mailbox[1], groups={})
     for group in groups:
-        read = [u for u in found[group.name] if u <= cutoff]
-        last = max([start_uid(state, group) - 1, *read])
+        last = max([start_uid(state, group) - 1, *read[group.name]])
         state["groups"][group.name] = {
             "fingerprint": group.fingerprint,
             "last_uid": last,
@@ -195,21 +196,23 @@ def _starts(
     return starts
 
 
-def _log_cap(inbox_id: str, left: int, max_messages: int, since: date | None) -> None:
-    if not left:
-        return
+def _windows(
+    found: dict[str, list[int]], max_messages: int, inbox_id: str, since: date | None
+) -> dict[str, list[int]]:
+    """Cap each group's UIDs, and log one line for each group that hit the cap."""
     then = (
         "A since run moves no cursor: use a later date or max_messages = 0"
         if since
         else "Run again to read them"
     )
-    log.info(
-        "inbox %s: stopped at max_messages=%d, %d messages left. %s.",
-        inbox_id,
-        max_messages,
-        left,
-        then,
-    )
+    read = {}
+    for name, uids in found.items():
+        read[name] = window(uids, max_messages)
+        left = len(uids) - len(read[name])
+        if left:
+            msg = "inbox %s: [%s] stopped at max_messages=%d, messages left: %d. %s."
+            log.info(msg, inbox_id, name, max_messages, left, then)
+    return read
 
 
 @dlt.source(name="inbox")
@@ -245,16 +248,15 @@ def inbox(  # noqa: PLR0913 - each argument is one config key
                 g.name: imap.search(client, g.query, starts[g.name], since)
                 for g in groups
             }
-            new = sorted(set().union(*found.values()))
-            uids = window(new, max_messages)
+            read = _windows(found, max_messages, inbox_id, since)
+            uids = sorted(set().union(*read.values()))
             log.info("inbox %s: %d messages to read", inbox_id, len(uids))
-            _log_cap(inbox_id, len(new) - len(uids), max_messages, since)
             for batch in imap.fetch(client, uids, batch_size):
                 rows = [to_row(raw, inbox_id, uid, mailbox[0]) for uid, raw in batch]
                 for row in rows:
                     row["sender_group"] = first_group(row, groups)
                 yield rows
             if since is None:
-                save_cursors(state, mailbox, groups, found, uids[-1] if uids else 0)
+                save_cursors(state, mailbox, groups, read)
 
     return emails
