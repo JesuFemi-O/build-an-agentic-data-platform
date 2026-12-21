@@ -14,6 +14,8 @@ import dlt
 from dlt.common.runtime.collector import Collector
 
 LOGGER = "ingestion"
+# dlt logs a lot at INFO, so it runs one step quieter than we do.
+DLT_LEVEL = {"warning": "WARNING", "info": "WARNING", "debug": "INFO"}
 DEFAULT_PROGRESS = "log"
 # Progress name -> the package it needs. `log` and `none` need none.
 PACKAGES = {
@@ -56,7 +58,7 @@ class Level(StrEnum):
 
 
 def configure(level: Level | str = Level.info) -> None:
-    """Send our loggers to stderr at `level`, and set dlt's level to match.
+    """Send our loggers to stderr at `level`, and set dlt's level one step quieter.
 
     Safe to call again: it replaces the handler it added before. dlt reads
     `RUNTIME__LOG_LEVEL` when a pipeline starts.
@@ -70,7 +72,7 @@ def configure(level: Level | str = Level.info) -> None:
     handler._adp = True  # type: ignore[attr-defined]
     logger.addHandler(handler)
     logger.setLevel(name.upper())
-    os.environ["RUNTIME__LOG_LEVEL"] = name.upper()
+    os.environ["RUNTIME__LOG_LEVEL"] = DLT_LEVEL[name]
 
 
 def progress_name(requested: str | None, source: str) -> str:
@@ -85,13 +87,16 @@ def progress_name(requested: str | None, source: str) -> str:
 def collector(name: str) -> Collector | str | None:
     """Return the value for `dlt.pipeline(progress=...)`. `none` returns None.
 
-    `log` writes through dlt's own logger. The other names need their package,
-    which this project does not install. A missing package is a clear error.
+    `log` writes through our `ingestion.progress` logger. The other names
+    need their package, which this project does not install. A missing
+    package is a clear error.
     """
     if name == "none":
         return None
     if name == "log":
-        return dlt.progress.log(logger="dlt_logger", dump_system_stats=False)
+        return dlt.progress.log(
+            logger=logging.getLogger(f"{LOGGER}.progress"), dump_system_stats=False
+        )
     package = PACKAGES[name]
     if importlib.util.find_spec(package) is None:
         raise ValueError(

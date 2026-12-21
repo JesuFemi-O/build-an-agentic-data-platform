@@ -39,7 +39,7 @@ def test_default_level_is_info_and_it_sets_dlt(pipeline_env):
     assert logging.getLogger(logs.LOGGER).level == logging.INFO
     import os
 
-    assert os.environ["RUNTIME__LOG_LEVEL"] == "INFO"
+    assert os.environ["RUNTIME__LOG_LEVEL"] == "WARNING"
 
 
 @pytest.mark.parametrize("level", ["warning", "info", "debug"])
@@ -48,7 +48,7 @@ def test_log_level_flag_sets_ours_and_dlt(pipeline_env, level):
 
     assert runner.invoke(app, ["--log-level", level, "sources"]).exit_code == 0
     assert logging.getLogger(logs.LOGGER).level == getattr(logging, level.upper())
-    assert os.environ["RUNTIME__LOG_LEVEL"] == level.upper()
+    assert os.environ["RUNTIME__LOG_LEVEL"] == logs.DLT_LEVEL[level]
 
 
 def test_bad_log_level_is_refused(pipeline_env):
@@ -195,3 +195,12 @@ def test_a_since_run_logs_found_and_no_cursor(boxes, caplog):  # noqa: F811
     text = caplog.text
     assert "[inbox personal/ride] 1 found since 2020-01-01 (cursor not used)" in text
     assert "new" not in text.split("[inbox personal/ride]")[1].split("\n")[0]
+
+
+def test_default_run_hides_dlt_lines_and_shows_ours(pipeline_env):
+    result = runner.invoke(app, ["run", "dummy", "--profile", "a"])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert not [x for x in lines if "|dlt|" in x]
+    assert any(x.startswith("[factory]") for x in lines)
+    assert any("Extract" in x or "Load" in x or "Normalize" in x for x in lines)
