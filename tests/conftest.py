@@ -80,6 +80,9 @@ def pipeline_env(tmp_path, monkeypatch):
     The DuckDB file sits in a folder that does not exist yet, so the factory
     must create it.
     """
+    # dlt resolves `.dlt/` from the cwd when it first loads the run context.
+    # Load it from the repo root, so later tests still find `.dlt/config.toml`.
+    Container()[PluggableRunContext]
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DLT_DATA_DIR", str(tmp_path / "dlt_data"))
     monkeypatch.setenv(
