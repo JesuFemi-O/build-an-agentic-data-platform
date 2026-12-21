@@ -70,3 +70,32 @@ def test_html_only_has_no_plain_text() -> None:
 
 def test_plain_only_has_no_html() -> None:
     assert row("no_message_id.eml")["text_html"] is None
+
+
+def test_unknown_charset_falls_back_to_utf8_with_replacement() -> None:
+    assert row("bogus_charset.eml")["text_plain"].strip() == "Total: \ufffd12 ok"
+
+
+def test_ascii_label_with_utf8_bytes_decodes_as_utf8() -> None:
+    assert row("ascii_label_utf8.eml")["text_plain"].strip() == "Total: \u20a6700"
+
+
+def test_attached_message_is_not_searched() -> None:
+    result = row("attached_message.eml")
+    assert result["text_plain"].strip() == "Outer body"
+    assert result["text_html"] is None
+
+
+def test_row_has_exactly_these_columns() -> None:
+    assert set(row("multipart.eml")) == {
+        "inbox_id",
+        "message_id",
+        "uid",
+        "uidvalidity",
+        "raw",
+        "sender",
+        "subject",
+        "date",
+        "text_html",
+        "text_plain",
+    }

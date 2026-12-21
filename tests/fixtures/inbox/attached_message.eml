@@ -1,0 +1,21 @@
+From: Shop Example <orders@example.com>
+To: reader@example.org
+Subject: Receipt ORD-1009
+Date: Sat, 07 Mar 2026 15:00:00 +0000
+Message-ID: <ord-1009@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b3"
+
+--b3
+Content-Type: text/plain; charset="utf-8"
+
+Outer body
+--b3
+Content-Type: message/rfc822
+
+From: Other <other@example.org>
+Subject: Attached
+Content-Type: text/html; charset="utf-8"
+
+<p>Attached html</p>
+--b3--
