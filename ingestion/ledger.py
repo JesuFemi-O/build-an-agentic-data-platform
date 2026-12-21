@@ -66,10 +66,23 @@ def ensure_duckdb_folder(pipeline: dlt.Pipeline) -> None:
         Path(database).parent.mkdir(parents=True, exist_ok=True)
 
 
+def staging_for(dest: str) -> str | None:
+    """Return the staging destination of `dest`, or None if it loads directly.
+
+    The key is `[ingestion.destinations.<dest>] staging = "<named destination>"`.
+    It is a project section because dlt does not read a `staging` key inside
+    `[destination.<dest>]`.
+    """
+    return dlt.config.get(f"ingestion.destinations.{dest}.staging", str)
+
+
 def ledger_pipeline(dest: str) -> dlt.Pipeline:
-    """Return the ledger pipeline for a destination."""
+    """Return the ledger pipeline for a destination. It uses the same staging."""
     pipeline = dlt.pipeline(
-        f"_ops__runs__{dest}", destination=dest, dataset_name=DATASET
+        f"_ops__runs__{dest}",
+        destination=dest,
+        staging=staging_for(dest),
+        dataset_name=DATASET,
     )
     ensure_duckdb_folder(pipeline)
     return pipeline

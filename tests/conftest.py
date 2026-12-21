@@ -19,6 +19,18 @@ TEST_CONFIG = """
 [destination.raw_dev]
 destination_type = "duckdb"
 
+# DuckDB cannot load via staging, so the staging test uses dlt's dummy
+# destination. Its jobs complete at once and keep no data.
+[destination.raw_staged]
+destination_type = "dummy"
+completed_prob = 1.0
+
+[destination.local_stage]
+destination_type = "filesystem"
+
+[ingestion.destinations.raw_staged]
+staging = "local_stage"
+
 [sources.dummy]
 instances = ["a", "b"]
 rows = 3
@@ -70,6 +82,9 @@ def pipeline_env(tmp_path, monkeypatch):
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DLT_DATA_DIR", str(tmp_path / "dlt_data"))
+    monkeypatch.setenv(
+        "DESTINATION__LOCAL_STAGE__BUCKET_URL", (tmp_path / "stage").as_uri()
+    )
     monkeypatch.setenv(
         "DESTINATION__RAW_DEV__CREDENTIALS", str(tmp_path / "data" / "raw_dev.duckdb")
     )

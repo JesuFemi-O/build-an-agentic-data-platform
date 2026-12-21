@@ -10,6 +10,19 @@ back to `[sources.<source>]`. All instances load into one dataset, `<source>`,
 with one dlt schema, also named `<source>`. A schema per instance would give
 several schemas for the same tables, so their column types could drift apart.
 The pipeline name holds the instance, so incremental state stays separate.
+
+A destination can load through a staging destination, set in config only:
+
+    [destination.raw_redshift]
+    destination_type = "redshift"
+
+    [destination.s3_stage]
+    destination_type = "filesystem"
+
+    [ingestion.destinations.raw_redshift]
+    staging = "s3_stage"
+
+Without the `ingestion.destinations` key a destination loads directly.
 """
 
 import logging
@@ -163,7 +176,12 @@ def run(
     pipeline = info = error = None
     succeeded = False
     try:
-        pipeline = dlt.pipeline(name, destination=dest, dataset_name=source)
+        pipeline = dlt.pipeline(
+            name,
+            destination=dest,
+            staging=ledger.staging_for(dest),
+            dataset_name=source,
+        )
         ledger.ensure_duckdb_folder(pipeline)
         data = build_source(spec, instance, since)
         if resources:

@@ -1,5 +1,9 @@
 """The pipeline factory derives names, finds instances and runs offline."""
 
+import gzip
+import tomllib
+from pathlib import Path
+
 import duckdb
 import pytest
 from conftest import DEST
@@ -148,3 +152,32 @@ def test_ledger_failure_keeps_a_good_load(pipeline_env, monkeypatch, caplog):
 
 def _ledger_down(dest, record):
     raise OSError("ledger down")
+
+
+def _staged_rows(stage: Path, table: str) -> int:
+    files = list(stage.glob(f"*/{table}/*.jsonl.gz"))
+    return sum(len(gzip.decompress(f.read_bytes()).splitlines()) for f in files)
+
+
+def test_staged_destination_loads_via_staging(pipeline_env):
+    info = factory.run("dummy", "a", "raw_staged")
+    assert info.staging_name == "local_stage"
+    assert info.pipeline.staging.destination_name == "local_stage"
+    stage = pipeline_env / "stage"
+    assert _staged_rows(stage, "items") == 2
+    # The ledger row goes through the same staging.
+    assert _staged_rows(stage, "runs") == 1
+
+
+def test_destinations_without_key_load_directly(pipeline_env):
+    assert ledger.staging_for("raw_dev") is None
+    info = factory.run("dummy", "a", DEST)
+    assert info.staging_name is None
+
+
+def test_repo_config_keeps_raw_dev_and_prod_unstaged():
+    root = Path(__file__).resolve().parent.parent
+    config = tomllib.loads((root / ".dlt" / "config.toml").read_text())
+    staged = config.get("ingestion", {}).get("destinations", {})
+    assert "raw_dev" not in staged
+    assert "raw_prod" not in staged
