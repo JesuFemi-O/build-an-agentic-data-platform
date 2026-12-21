@@ -57,3 +57,9 @@ def test_row_round_trips(pipeline_env):
     assert row["rows_by_table"] == {"items": 1}
     assert row["duration_s"] == 1.5
     assert row["started_at"] == T0 + timedelta(minutes=1)
+
+
+def test_pipelines_keep_state_in_the_checkout(pipeline_env):
+    expected = str(pipeline_env.resolve() / "data" / "pipelines")
+    assert ledger.pipelines_dir() == expected
+    assert ledger.ledger_pipeline(DEST).pipelines_dir == expected

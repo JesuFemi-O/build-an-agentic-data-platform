@@ -76,10 +76,20 @@ def staging_for(dest: str) -> str | None:
     return dlt.config.get(f"ingestion.destinations.{dest}.staging", str)
 
 
+def pipelines_dir() -> str:
+    """Return this checkout's folder for dlt pipeline state: `data/pipelines/`.
+
+    dlt defaults to `~/.dlt/pipelines/`, which every checkout shares. With an
+    empty folder dlt restores the state (cursors) from the destination.
+    """
+    return str(Path(dlt.current.run_context().run_dir).resolve() / "data" / "pipelines")
+
+
 def ledger_pipeline(dest: str) -> dlt.Pipeline:
     """Return the ledger pipeline for a destination. It uses the same staging."""
     pipeline = dlt.pipeline(
         f"_ops__runs__{dest}",
+        pipelines_dir=pipelines_dir(),
         destination=dest,
         staging=staging_for(dest),
         dataset_name=DATASET,
