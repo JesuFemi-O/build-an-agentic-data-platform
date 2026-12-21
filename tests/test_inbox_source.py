@@ -348,6 +348,26 @@ def test_each_group_has_its_own_window(boxes, tmp_path):
     assert box.fetched == [1, 2, 3, 5, 6, 4, 7, 8, 9, 10, 1, 2, 3, 5, 6, 7, 8]
 
 
+def test_overlapping_groups_with_different_windows(boxes, tmp_path):
+    # `any` matches food and ride. Its first `from` names it "food" in starts().
+    any_ = '[sources.inbox.senders.any]\nfrom = ["food.example", "ride.example"]\n'
+    box = boxes["personal"]
+    box.fill("food", "food", "food", "ride", "ride")
+    with use_config(RIDE + any_, cap=2):
+        for _ in range(4):
+            _run()  # ride reads 4, 5. Any reads 1, 2, then 3, 4, then 5
+    assert box.fetched == [1, 2, 4, 5, 3, 4, 5]
+    assert _loaded(4) == [4, 2, 1, 0]
+    rows = _rows(tmp_path)
+    assert len(rows) == len({r[1] for r in rows}) == 5
+    # UID 4 loads twice. It keeps the first group in config order.
+    assert [(r[2], r[4]) for r in rows] == [
+        *((u, "any") for u in (1, 2, 3)),
+        *((u, "ride") for u in (4, 5)),
+    ]
+    assert box.starts() == {"ride": 6, "food": 6}  # every cursor is at 5
+
+
 def test_since_is_capped_and_moves_no_cursor(boxes, tmp_path, monkeypatch, caplog):
     box = boxes["personal"]
     box.fill("ride", "ride", "ride")
