@@ -10,7 +10,7 @@ def _build(profile, since):
 
 
 def test_registry_holds_the_inbox_source():
-    assert "inbox" in SOURCES
+    assert set(SOURCES) == {"inbox", "csv_demo"}
     spec = SOURCES["inbox"]
     assert (spec.name, spec.kind, spec.profiles) == ("inbox", "verified", True)
     assert "sources/inbox" in spec.upstream

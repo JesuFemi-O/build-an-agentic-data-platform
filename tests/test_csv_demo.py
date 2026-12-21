@@ -57,3 +57,18 @@ def test_second_run_adds_no_duplicates_and_the_ledger_has_both(csv_env):
 def test_sources_lists_csv_demo_as_core(csv_env):
     result = runner.invoke(app, ["sources"])
     assert "csv_demo\tcore\tprofiles=false" in result.output
+
+
+def test_same_id_in_two_files_loads_both_rows(csv_env):
+    shutil.copy(FIXTURE, csv_env / "csv" / "other.csv")
+    _run()
+    _run()
+    con = duckdb.connect(str(csv_env / "data" / "raw_dev.duckdb"), read_only=True)
+    try:
+        rows = con.execute(
+            "select file_name, id from csv_demo.rows order by file_name, id"
+        ).fetchall()
+    finally:
+        con.close()
+    assert len(rows) == 6
+    assert {name for name, _ in rows} == {"sample.csv", "other.csv"}
