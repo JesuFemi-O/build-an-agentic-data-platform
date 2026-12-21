@@ -1,0 +1,9 @@
+From: Shop Example <orders@example.com>
+To: reader@example.org
+Subject: Receipt ORD-1003
+Date: Wed, 04 Mar 2026 12:00:00 +0000
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Total: 900 NGN

@@ -1,0 +1,10 @@
+From: Shop Example <orders@example.com>
+To: reader@example.org
+Subject: Receipt ORD-1007
+Date: Sat, 07 Mar 2026 15:00:00 +0000
+Message-ID: <ord-1007@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="x-bogus"
+Content-Transfer-Encoding: 8bit
+
+Total: £12 ok

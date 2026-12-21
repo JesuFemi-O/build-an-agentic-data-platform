@@ -1,0 +1,10 @@
+From: Shop Example <orders@example.org>
+To: reader@example.org
+Subject: Receipt ORD-1004
+Date: Thu, 05 Mar 2026 13:00:00 +0000
+Message-ID: <ord-1004@example.org>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<html><body><p>Only HTML here</p></body></html>

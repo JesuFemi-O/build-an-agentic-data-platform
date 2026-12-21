@@ -1,0 +1,19 @@
+From: Shop Example <orders@example.com>
+To: reader@example.org
+Subject: Your order ORD-1001
+Date: Mon, 02 Mar 2026 10:15:00 +0000
+Message-ID: <ord-1001@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Total: 1500 NGN
+--b1
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<html><body><p>Total: 1500 NGN</p></body></html>
+--b1--

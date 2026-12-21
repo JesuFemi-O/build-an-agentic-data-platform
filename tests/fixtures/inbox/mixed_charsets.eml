@@ -1,0 +1,19 @@
+From: Shop Example <orders@example.com>
+To: reader@example.org
+Subject: Receipt ORD-1006
+Date: Fri, 06 Mar 2026 14:00:00 +0000
+Message-ID: <ord-1006@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b2"
+
+--b2
+Content-Type: text/plain; charset="windows-1252"
+Content-Transfer-Encoding: quoted-printable
+
+Total: =A312.50 =80 3
+--b2
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+<p>Total: ₦900</p>
+--b2--
