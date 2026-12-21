@@ -212,7 +212,7 @@ def test_first_run_loads_every_match(boxes, tmp_path):
     box.fill("ride", "food", "ride", "ride.example")  # Gmail finds 4, no filter does
     _run()
     assert [g for _, g in _groups(tmp_path)] == ["ride", "food", "ride", "unmatched"]
-    assert _rows(tmp_path)[0][:2] == ("personal", "<receipt-1@example.com>")
+    assert _rows(tmp_path)[0][:2] == ("personal", "receipt-1@example.com")
     assert box.fetches == 2  # batch_size is 2
     assert box.starts() == {"ride": 1, "food": 1}
 
