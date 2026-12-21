@@ -41,7 +41,7 @@ def _header(msg: EmailMessage, name: str) -> str | None:
 
 
 def _decode(payload: bytes, charset: str | None) -> str:
-    """Decode with the declared charset; else utf-8 strict, then utf-8 with replacement."""
+    """Decode with the declared charset, else utf-8, else utf-8 with replacement."""
     if charset and charset.lower() not in ("us-ascii", "ascii"):
         try:
             return payload.decode(charset)
