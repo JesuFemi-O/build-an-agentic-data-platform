@@ -30,13 +30,14 @@ import re
 import time
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
+from typing import Any
 
 import dlt
 from dlt.common.pipeline import LoadInfo
 from dlt.extract import DltSource
 from dlt.extract.decorators import DltSourceFactoryWrapper
 
-from ingestion import ledger
+from ingestion import ledger, logs
 from ingestion.sources.registry import SOURCES, SourceSpec
 
 ALL = "all"
@@ -149,21 +150,47 @@ def _write_ledger(dest: str, record: ledger.RunRecord) -> None:
     """Write the ledger row. A ledger failure never changes the run result."""
     try:
         ledger.write_run(dest, record)
+        log.debug("[ledger] wrote %s run of %s to _ops.runs", record.status, dest)
     except Exception as exc:
         log.error(
-            "LEDGER WRITE FAILED for %s (run status %s): %s",
+            "[ledger] LEDGER WRITE FAILED for %s (run status %s): %s",
             record.pipeline_name,
             record.status,
             _error_text(exc),
         )
 
 
-def run(
+def _log_outcome(
+    name: str, counts: dict[str, int], seconds: float, error: str | None
+) -> None:
+    if error:
+        log.error("[factory] %s failed: %s", name, error)
+    else:
+        rows = f"{sum(counts.values()):,}"
+        log.info("[factory] %s loaded %s rows in %.1fs", name, rows, seconds)
+
+
+def _pipeline(name: str, dest: str, source: str, collector: Any) -> dlt.Pipeline:
+    """Create the pipeline. A `none` collector passes no progress option."""
+    options = {}
+    if collector is not None:
+        options["progress"] = collector
+    return dlt.pipeline(
+        name,
+        destination=dest,
+        staging=ledger.staging_for(dest),
+        dataset_name=source,
+        **options,
+    )
+
+
+def run(  # noqa: PLR0913 - each argument is one CLI option
     source: str,
     profile: str | None,
     dest: str,
     resources: Sequence[str] | None = None,
     since: date | None = None,
+    progress: str | None = None,
 ) -> LoadInfo:
     """Run one pipeline and write one ledger row, also when the run fails."""
     spec = get_spec(source)
@@ -171,17 +198,16 @@ def run(
         raise ValueError("run() takes one profile. Use run_all() for 'all'.")
     (profile,) = resolve_profiles(source, profile or DEFAULT_PROFILE)
     name = pipeline_name(source, profile, dest)
+    # A bad or unavailable progress option fails before any run starts.
+    collector = logs.collector(logs.progress_name(progress, source))
     started_at = datetime.now(UTC)
     clock = time.monotonic()
     pipeline = info = error = None
     succeeded = False
+    mode = f"backfill since {since}" if since else "incremental"
+    log.info("[factory] %s into %s: %s", name, dest, mode)
     try:
-        pipeline = dlt.pipeline(
-            name,
-            destination=dest,
-            staging=ledger.staging_for(dest),
-            dataset_name=source,
-        )
+        pipeline = _pipeline(name, dest, source, collector)
         ledger.ensure_duckdb_folder(pipeline)
         data = build_source(spec, profile, since)
         if resources:
@@ -193,27 +219,31 @@ def run(
         error = _error_text(exc)
         raise
     finally:
+        counts = _row_counts(pipeline, started_at)
+        seconds = time.monotonic() - clock
+        _log_outcome(name, counts, seconds, error)
         record = ledger.RunRecord(
             pipeline_name=name,
             source=source,
             profile=profile,
             destination=dest,
             started_at=started_at,
-            duration_s=round(time.monotonic() - clock, 3),
+            duration_s=round(seconds, 3),
             status="succeeded" if succeeded else "failed",
             error=error,
-            rows_by_table=_row_counts(pipeline, started_at),
+            rows_by_table=counts,
             load_id=_load_id(info),
         )
         _write_ledger(dest, record)
 
 
-def run_all(
+def run_all(  # noqa: PLR0913 - each argument is one CLI option
     source: str,
     profile: str | None,
     dest: str,
     resources: Sequence[str] | None = None,
     since: date | None = None,
+    progress: str | None = None,
 ) -> list[LoadInfo]:
     """Run each profile that `profile` names. `all` runs every profile.
 
@@ -224,7 +254,7 @@ def run_all(
     errors: dict[str, Exception] = {}
     for name in resolve_profiles(source, profile):
         try:
-            infos.append(run(source, name, dest, resources=resources, since=since))
+            infos.append(run(source, name, dest, resources, since, progress))
         except Exception as exc:
             errors[name] = exc
     if errors:
