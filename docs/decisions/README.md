@@ -37,4 +37,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0025](agents/0025-agent-team.md) | A team of project agents does the build work, and a human merges | agents | accepted | — |
 | [0026](platform/0026-file-length-limits.md) | File length limits, and tests that enforce file and PR size | platform | accepted | — |
 | [0027](ingestion/0027-cli-name-and-packaging.md) | Name the CLI and package the project | ingestion | accepted | D15 |
-| [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) | Copy verified sources at a pinned commit, never with dlt init | ingestion | proposed | D14 |
+| [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) | Copy verified sources at a pinned commit, never with dlt init | ingestion | accepted | D14 |

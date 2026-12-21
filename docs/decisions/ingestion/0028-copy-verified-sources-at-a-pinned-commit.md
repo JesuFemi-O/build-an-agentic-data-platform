@@ -1,7 +1,7 @@
 ---
 id: "0028"
 title: Copy verified sources at a pinned commit, never with dlt init
-status: proposed
+status: accepted
 date: 2026-12-21
 domain: ingestion
 supersedes: ["0007", "0020"]  # only the `dlt init` copy step in each
