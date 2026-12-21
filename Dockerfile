@@ -8,8 +8,9 @@ WORKDIR /app
 ENV UV_LINK_MODE=copy
 
 COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --locked
+RUN uv sync --locked --no-install-project
 
 COPY . .
+RUN uv sync --locked
 
 CMD ["make", "check"]

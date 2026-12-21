@@ -23,14 +23,14 @@ Why the pipeline name matters: dlt keeps incremental state (cursors like the las
 
 ## Running things
 
-Use the CLI, not ad-hoc scripts (the CLI name is a placeholder until M1; `dp` below):
+Use the CLI, not ad-hoc scripts (`adp`, ADR 0027):
 
 ```bash
-uv run dp sources                                          # what's registered
-uv run dp run inbox --instance personal --dest raw_dev     # one inbox, local
-uv run dp run inbox --instance all --dest raw_dev          # every configured inbox
-uv run dp run inbox --instance personal --dest raw_dev --resources emails --since 2024-01-01   # backfill
-uv run dp runs --last 10                                   # the run ledger (_ops.runs)
+uv run adp sources                                          # what's registered
+uv run adp run inbox --instance personal --dest raw_dev     # one inbox, local
+uv run adp run inbox --instance all --dest raw_dev          # every configured inbox
+uv run adp run inbox --instance personal --dest raw_dev --resources emails --since 2024-01-01   # backfill
+uv run adp runs --last 10                                   # the run ledger (_ops.runs)
 ```
 
 Never pass `--dest raw_prod` unless the task explicitly says prod.
@@ -53,7 +53,7 @@ Then, for every kind:
 1. Create `ingestion/sources/<name>/__init__.py` exposing a `build(...)` function that returns a configured `DltSource`. It never mentions a destination.
 2. Credentials default to `dlt.secrets.value`, settings to `dlt.config.value`. Add the config section to `.dlt/config.toml` and fake secret names to `.env.example`.
 3. Add one `SourceSpec(name=..., kind=..., build=..., upstream=...)` line to `ingestion/sources/registry.py`. Data lands in `raw.<name>`.
-4. Run it: `uv run dp run <name> --dest raw_dev`, and check `uv run dp runs`.
+4. Run it: `uv run adp run <name> --dest raw_dev`, and check `uv run adp runs`.
 5. Add a dbt `sources.yml` entry with freshness, and `stg_<name>__<entity>` models.
 6. Add a test (fixture-based for any custom parsing, otherwise a smoke run).
 
