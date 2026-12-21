@@ -97,7 +97,7 @@ Read it left to right: emails come in, dlt lands them untouched in `raw`, dbt re
 
 There are two ways to read Gmail from code:
 
-1. **IMAP with an app password.** IMAP is the old, universal "read my mailbox" protocol. dlt ships a ready-made **inbox source** for it (`dlt init inbox duckdb`), built on Python's `imaplib`, with filters for sender and date. A Gmail *app password* is a 16-character password that only works for this one purpose. It needs 2-step verification switched on.
+1. **IMAP with an app password.** IMAP is the old, universal "read my mailbox" protocol. dlt ships a ready-made **inbox source** for it (`sources/inbox` in `dlt-hub/verified-sources`), built on Python's `imaplib`, with filters for sender and date. A Gmail *app password* is a 16-character password that only works for this one purpose. It needs 2-step verification switched on.
 2. **The Gmail API with OAuth.** More modern and more locked down, but it means creating a Google Cloud project and a consent screen, which is a lot of setup for a beginner.
 
 **Recommendation:** IMAP first. It works with any provider (Gmail, Outlook, iCloud), and readers can follow along in ten minutes. Google is pushing people toward OAuth, and Workspace accounts have already lost basic passwords, so we will write the code so the "how do I log in" part can be swapped later. All of our inboxes are personal Gmail accounts, so each one needs 2-step verification and its own app password. ✅ *Decision D1, see section 14.*
@@ -117,7 +117,7 @@ We read the source code (`dlt-hub/verified-sources`, `sources/inbox`, last chang
 
 What it does well, and what we keep: incremental loading on UID, a `since` date, a `uids → messages` transformer chain, and opening the mailbox read-only.
 
-**Plan:** `dlt init inbox` copies the source's code *into our repo*. That's how dlt verified sources work: they're a starting point you own, not a black box. We'll start from that copy and change it:
+**Plan:** we copy the source's code *into our repo*. That's how dlt verified sources work: they're a starting point you own, not a black box. We fetch the code at a pinned commit and never run `dlt init` here, because it writes into `.dlt/config.toml` and `.dlt/secrets.toml` ([ADR 0028](decisions/ingestion/0028-copy-verified-sources-at-a-pinned-commit.md)). We'll start from that copy and change it:
 
 - Store the **raw RFC 822 message** (the full original email) plus decoded `text_html` and `text_plain`, each with its own charset.
 - Key every row on `(inbox_id, message_id)`, where `message_id` is the email's own `Message-ID` header. Also keep `uid` and the mailbox's `UIDVALIDITY` for incremental loading.
@@ -464,7 +464,7 @@ dp run inbox --instance personal --dest raw_dev --resources emails --since 2024-
 dp runs --last 10                            # read the run ledger
 ```
 
-**Any kind of source fits the same slot** ([ADR 0020](decisions/ingestion/0020-source-contract.md)). dlt has three kinds, all open source: *core* sources built into dlt (`filesystem` for CSV, JSONL or Parquet on a laptop or in an S3, GCS or Azure bucket; `rest_api` for any REST API; `sql_database`), *verified* sources we copy in with `dlt init` (Google Sheets, Stripe, Notion, …), and *custom* sources we write. Each gets a folder in `ingestion/sources/`, one registry entry saying its kind and where it came from, its own `raw.<name>` dataset, and a dbt staging model.
+**Any kind of source fits the same slot** ([ADR 0020](decisions/ingestion/0020-source-contract.md)). dlt has three kinds, all open source: *core* sources built into dlt (`filesystem` for CSV, JSONL or Parquet on a laptop or in an S3, GCS or Azure bucket; `rest_api` for any REST API; `sql_database`), *verified* sources we copy in at a pinned commit (Google Sheets, Stripe, Notion, …), and *custom* sources we write. Each gets a folder in `ingestion/sources/`, one registry entry saying its kind and where it came from, its own `raw.<name>` dataset, and a dbt staging model.
 
 The same factory function is what GitHub Actions calls on a schedule and what a MotherDuck Flight calls later, so there is only one way to run a pipeline. Adding a new source (C15) means writing one module and adding one line to the registry.
 
@@ -492,7 +492,7 @@ All agreed on 2026-12-20 unless marked. Each one becomes an ADR in `docs/decisio
 | D11 | Conventions | Section 13 as written | platform |
 | D12 | Semantic layer | dbt MetricFlow + MotherDuck Guides when we reach C16; Boring Semantic Layer as a phase 2 option | modelling |
 | D13 | Agent evals | About 10 hand-checked questions, written once metrics exist (C20 follows C16) | agents |
-| D14 | Inbox connector | Start from `dlt init inbox` and fix it: HTML bodies, `(inbox_id, message_id)` keys, Gmail search, All Mail, fewer headers | ingestion |
+| D14 | Inbox connector | Start from dlt's inbox source, copied at a pinned commit (ADR 0028), and fix it: HTML bodies, `(inbox_id, message_id)` keys, Gmail search, All Mail, fewer headers | ingestion |
 | D15 | Pipeline factory and CLI | Typer CLI, explicit dict registry, `_ops.runs` ledger in each destination | ingestion |
 | D16 | ADR numbering | Global numbers across domain folders, with an index README | platform |
 
