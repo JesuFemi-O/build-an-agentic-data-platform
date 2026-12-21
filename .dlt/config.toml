@@ -51,3 +51,15 @@ from = ["glovoapp.com"]
 # Demo data: a synthetic fixture. Point this at your own folder or bucket.
 bucket_url = "tests/fixtures/csv_demo"
 file_glob = "*.csv"
+
+# The fx_rates source (ADR 0031): daily rates to NGN. No key or secret.
+# `rates` calls Frankfurter v2. It reloads the last 7 days each run.
+# The first run starts at `start_date`. `adp run fx_rates --since <date>` starts earlier.
+[sources.fx_rates]
+base_url = "https://api.frankfurter.dev"
+# Order currencies. Each one needs a rate to NGN.
+# All currencies share one cursor, so a new or gapped currency needs a `--since` run.
+currencies = ["GBP", "USD", "MXN", "CAD"]
+start_date = "2021-01-01"
+# Hand-kept rows for missing or wrong API rates. Replaced on every run.
+manual_bucket_url = "ingestion/sources/fx_rates"
