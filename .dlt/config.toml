@@ -1,0 +1,9 @@
+# Named destinations (ADR 0009). Type only: credentials never go in this file.
+# raw_dev gets its path from DESTINATION__RAW_DEV__CREDENTIALS (or secrets.toml).
+# raw_prod reads MOTHERDUCK_TOKEN.
+
+[destination.raw_dev]
+destination_type = "duckdb"
+
+[destination.raw_prod]
+destination_type = "motherduck"

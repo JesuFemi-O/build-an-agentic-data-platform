@@ -1,0 +1,34 @@
+"""The source registry (ADR 0020): one explicit dict, one SourceSpec per source."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal, get_args
+
+from dlt.extract import DltSource
+
+Kind = Literal["core", "verified", "custom"]
+KINDS: tuple[str, ...] = get_args(Kind)
+
+# build(instance, since) returns a configured source. It never names a destination.
+BuildFn = Callable[[str | None, date | None], DltSource]
+
+
+@dataclass(frozen=True)
+class SourceSpec:
+    """How to build one source, and where it came from."""
+
+    name: str
+    kind: Kind
+    build: BuildFn
+    instances: bool = False
+    upstream: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise ValueError(f"source {self.name!r}: kind must be one of {KINDS}")
+        if self.kind in ("core", "verified") and not self.upstream:
+            raise ValueError(f"source {self.name!r}: {self.kind} sources need upstream")
+
+
+SOURCES: dict[str, SourceSpec] = {}
