@@ -12,7 +12,7 @@ import typer
 from dlt.common.configuration.container import Container
 from dlt.common.configuration.specs.pluggable_run_context import PluggableRunContext
 
-from ingestion import factory, ledger
+from ingestion import factory, ledger, logs
 from ingestion.sources.registry import SOURCES
 
 app = typer.Typer(
@@ -67,8 +67,25 @@ def _cause(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
+@app.callback()
+def main(
+    log_level: Annotated[
+        logs.Level, typer.Option(help="How much to log: warning, info or debug.")
+    ] = logs.Level.info,
+) -> None:
+    """Run and inspect the data platform pipelines."""
+    logs.configure(log_level)
+
+
+def _summary(info: Any) -> str:
+    """One line for a finished pipeline. It holds names and ids only."""
+    name = info.pipeline.pipeline_name
+    ids = ",".join(info.loads_ids) or "none"
+    return f"ok: {name} load_id={ids} dataset={info.dataset_name}"
+
+
 @app.command()
-def run(
+def run(  # noqa: PLR0913 - each argument is one CLI option
     source: Annotated[str, typer.Argument(help="Source name. See `adp sources`.")],
     dest: Annotated[
         str,
@@ -86,6 +103,13 @@ def run(
     since: Annotated[
         str | None, typer.Option(help="Load items from this date, YYYY-MM-DD.")
     ] = None,
+    progress: Annotated[
+        logs.Progress | None,
+        typer.Option(help="Progress output. Default: the source's config, else log."),
+    ] = None,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the full load info as JSON.")
+    ] = False,
 ) -> None:
     """Run a source into a destination. Writes one ledger row per profile."""
     try:
@@ -97,7 +121,12 @@ def run(
             else None
         )
         infos = factory.run_all(
-            source, profile, dest, resources=names, since=since_date
+            source,
+            profile,
+            dest,
+            resources=names,
+            since=since_date,
+            progress=progress.value if progress else None,
         )
     except factory.RunsFailed as exc:
         causes = "; ".join(f"{n}: {_cause(e)}" for n, e in exc.errors.items())
@@ -106,6 +135,11 @@ def run(
         raise _fail(str(exc)) from exc
     except Exception as exc:
         raise _fail(_cause(exc)) from exc
+    if as_json:
+        typer.echo(json.dumps([i.asdict() for i in infos], default=str, indent=2))
+        return
+    for info in infos:
+        typer.echo(_summary(info))
     typer.echo(f"ok: {len(infos)} run(s) of {source} into {dest}")
 
 

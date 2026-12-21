@@ -55,7 +55,7 @@ import dlt
 from dlt.common.typing import TSecretStrValue
 from dlt.extract import DltResource
 
-from ingestion.sources.inbox import imap
+from ingestion.sources.inbox import funnel, imap
 from ingestion.sources.inbox.messages import to_row
 
 log = logging.getLogger(__name__)
@@ -145,11 +145,6 @@ def start_uid(state: dict[str, Any], group: SenderGroup) -> int:
     return int(state["groups"][group.name]["last_uid"]) + 1
 
 
-def window(uids: list[int], max_messages: int) -> list[int]:
-    """Return the lowest `max_messages` UIDs of a sorted list. 0 means all."""
-    return uids[:max_messages] if max_messages else uids
-
-
 def save_cursors(
     state: dict[str, Any],
     mailbox: tuple[int, str],
@@ -186,33 +181,22 @@ def _starts(
     for group in groups:
         reason = group_reset(state, group)
         if reason and state.get("groups"):
-            log.info(
-                "inbox %s: group %s: %s, reading from UID 1",
-                inbox_id,
-                group.name,
-                reason,
-            )
+            tag = funnel.tag(inbox_id, group.name)
+            log.info("%s %s, reading from UID 1", tag, reason)
         starts[group.name] = start_uid(state, group)
     return starts
 
 
-def _windows(
-    found: dict[str, list[int]], max_messages: int, inbox_id: str, since: date | None
-) -> dict[str, list[int]]:
-    """Cap each group's UIDs, and log one line for each group that hit the cap."""
-    then = (
-        "A since run moves no cursor: use a later date or max_messages = 0"
-        if since
-        else "Run again to read them"
-    )
-    read = {}
-    for name, uids in found.items():
-        read[name] = window(uids, max_messages)
-        left = len(uids) - len(read[name])
-        if left:
-            msg = "inbox %s: [%s] stopped at max_messages=%d, messages left: %d. %s."
-            log.info(msg, inbox_id, name, max_messages, left, then)
-    return read
+def _batches(
+    client: Any, uids: list[int], batch_size: int, inbox_id: str
+) -> Iterator[list[tuple[int, bytes]]]:
+    """Fetch the UIDs in batches and log one line for each batch."""
+    total = -(-len(uids) // batch_size)
+    for n, batch in enumerate(imap.fetch(client, uids, batch_size), start=1):
+        log.info(
+            "%s batch %d/%d: %d messages", funnel.tag(inbox_id), n, total, len(batch)
+        )
+        yield batch
 
 
 @dlt.source(name="inbox")
@@ -241,21 +225,20 @@ def inbox(  # noqa: PLR0913 - each argument is one config key
             mailbox = (imap.open_folder(client, folder), folder)
             current = state
             if mailbox_changed(state, *mailbox):
-                log.info("inbox %s: UIDVALIDITY or folder changed, reloading", inbox_id)
+                log.info(
+                    "%s UIDVALIDITY or folder changed, reloading", funnel.tag(inbox_id)
+                )
                 current = {}
-            starts = _starts(current, groups, inbox_id)
-            found = {
-                g.name: imap.search(client, g.query, starts[g.name], since)
-                for g in groups
-            }
-            read = _windows(found, max_messages, inbox_id, since)
+            first = _starts(current, groups, inbox_id)
+            found = funnel.search_groups(client, groups, first, since, inbox_id)
+            read = funnel.windows(found, max_messages, inbox_id, since)
             uids = sorted(set().union(*read.values()))
-            log.info("inbox %s: %d messages to read", inbox_id, len(uids))
-            for batch in imap.fetch(client, uids, batch_size):
+            for batch in _batches(client, uids, batch_size, inbox_id):
                 rows = [to_row(raw, inbox_id, uid, mailbox[0]) for uid, raw in batch]
                 for row in rows:
                     row["sender_group"] = first_group(row, groups)
                 yield rows
+            log.info("%s read %s messages", funnel.tag(inbox_id), f"{len(uids):,}")
             if since is None:
                 save_cursors(state, mailbox, groups, read)
 

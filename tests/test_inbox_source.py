@@ -136,7 +136,7 @@ def test_a_new_group_backfills_only_itself(boxes, tmp_path, caplog):
     assert len(_rows(tmp_path)) == 2
     with use_config(RIDE + FOOD + SHOP), caplog.at_level(logging.INFO):
         _run()
-    assert "group shop: new group, reading from UID 1" in caplog.text
+    assert "/shop] new group, reading from UID 1" in caplog.text
     assert box.starts() == {"ride": 2, "food": 3, "shop": 1}
     assert _loaded() == [1]
     assert _rows(tmp_path)[-1][2:] == (3, 1, "shop")
@@ -149,7 +149,7 @@ def test_a_changed_filter_restarts_only_that_group(boxes, tmp_path, caplog):
     wider = RIDE.replace('["ride.example"]', '["ride.example", "alt.example"]')
     with use_config(wider + FOOD), caplog.at_level(logging.INFO):
         _run()
-    assert "group ride: filter changed, reading from UID 1" in caplog.text
+    assert "/ride] filter changed, reading from UID 1" in caplog.text
     assert box.starts() == {"ride": 1, "food": 3}
     assert _groups(tmp_path) == [(1, "ride"), (2, "food"), (3, "ride")]
 
@@ -296,9 +296,9 @@ def test_a_large_backfill_finishes_over_several_runs(boxes, tmp_path, caplog):
     with use_config(RIDE + FOOD, cap=2), caplog.at_level(logging.INFO):
         for _ in range(4):
             _run()
-    left = "[ride] stopped at max_messages=2, messages left: %d. Run again"
+    left = "/ride] stopped at max_messages=2, messages left: %d. Run again"
     assert left % 3 in caplog.text and left % 1 in caplog.text
-    assert "[food] stopped" not in caplog.text
+    assert "/food] stopped" not in caplog.text
     assert _loaded(4) == [3, 2, 1, 0]
     # No duplicates and no gaps: each UID is fetched once.
     assert box.fetched == [1, 2, 3, 4, 5, 6]
