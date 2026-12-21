@@ -29,6 +29,25 @@ In one inbox run, each sender group reads at most `max_messages` emails (2000 by
 
 `--dest` is any `[destination.*]` name in dlt config. It defaults to `raw_dev`. An unknown source or destination exits with a non-zero code. Use `raw_prod` only when a task says so.
 
+## Template report
+
+The template report groups the loaded emails by sender group and HTML template. Use it to pick emails to redact into parser fixtures ([ADR 0008](../docs/decisions/ingestion/0008-parse-receipts-in-python.md)).
+
+```bash
+uv run python -m ingestion.templates                         # $DESTINATION__RAW_DEV__CREDENTIALS or data/raw.duckdb
+uv run python -m ingestion.templates --db data/raw.duckdb
+```
+
+The tool opens the local DuckDB file in read-only mode. It refuses an `md:` path. The report prints no email text, names, addresses or amounts. Each row shows:
+
+- a structure fingerprint: a hash of the tag sequence, depth and sorted class names,
+- the message count, the first and last month, and the most common HTML size bucket,
+- the most common subject shape: allowlisted generic words, other words as `*`,
+- the allowlisted markers that the HTML contains (for example `Total`, `₦`, `£`),
+- one `(inbox_id, uid)` sample.
+
+Only the maintainer runs the report on real data. Agents never run it against the maintainer's database.
+
 ## Where to start
 
 Read section 4 of [the plan](../docs/00-plan.md#4-ingestion-getting-the-emails-out). Then read the `dlt-pipelines` skill in `.claude/skills/dlt-pipelines/`.
