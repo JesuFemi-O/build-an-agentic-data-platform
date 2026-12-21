@@ -1,7 +1,7 @@
 ---
 id: "0027"
 title: Name the CLI and package the project
-status: proposed
+status: accepted
 date: 2026-12-21
 domain: ingestion
 supersedes: null
@@ -17,7 +17,7 @@ plan_ref: D15
 
 ## Decision
 
-1. **Name.** The human picks. We recommend `adp` ("agentic data platform"). Results on 2026-12-21:
+1. **Name.** The CLI is `adp` ("agentic data platform"). The maintainer chose it from these options, checked on 2026-12-21:
 
    | Name | Command on macOS/Linux | Homebrew, Debian | PyPI | Note |
    | --- | --- | --- | --- | --- |
