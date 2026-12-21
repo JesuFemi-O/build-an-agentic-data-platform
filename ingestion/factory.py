@@ -150,7 +150,12 @@ def _write_ledger(dest: str, record: ledger.RunRecord) -> None:
     """Write the ledger row. A ledger failure never changes the run result."""
     try:
         ledger.write_run(dest, record)
-        log.debug("[ledger] wrote %s run of %s to _ops.runs", record.status, dest)
+        log.debug(
+            "[ledger] wrote %s run of %s to _ops.runs on %s",
+            record.status,
+            record.pipeline_name,
+            dest,
+        )
     except Exception as exc:
         log.error(
             "[ledger] LEDGER WRITE FAILED for %s (run status %s): %s",

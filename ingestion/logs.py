@@ -21,7 +21,6 @@ PACKAGES = {
     "enlighten": "enlighten",
     "alive_progress": "alive_progress",
 }
-PROGRESS = ("log", *PACKAGES, "none")
 
 
 class _StderrHandler(logging.StreamHandler):
@@ -37,6 +36,17 @@ class _StderrHandler(logging.StreamHandler):
     @stream.setter
     def stream(self, value) -> None:
         pass
+
+
+class Progress(StrEnum):
+    log = "log"
+    tqdm = "tqdm"
+    enlighten = "enlighten"
+    alive_progress = "alive_progress"
+    none = "none"
+
+
+PROGRESS = tuple(p.value for p in Progress)
 
 
 class Level(StrEnum):
@@ -86,6 +96,6 @@ def collector(name: str) -> Collector | str | None:
     if importlib.util.find_spec(package) is None:
         raise ValueError(
             f"progress {name!r} needs the {package!r} package. Install it "
-            f"(for example `uv pip install {package}`) or use --progress log."
+            f"(`uv add {package}`) or use --progress log."
         )
     return name

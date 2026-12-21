@@ -41,9 +41,13 @@ def search_groups(
         if not log.isEnabledFor(logging.INFO):
             continue
         found = len(new[group.name]) if total is None else total
+        if since is not None:
+            line = "%s %s found since %s (cursor not used)"
+            log.info(line, tag(inbox_id, group.name), f"{found:,}", since)
+            continue
         cursor = f"cursor UID {start - 1}" if start > 1 else "no cursor yet"
         log.info(
-            "%s found %s, new %s (%s)",
+            "%s %s found, %s new (%s)",
             tag(inbox_id, group.name),
             f"{found:,}",
             f"{len(new[group.name]):,}",

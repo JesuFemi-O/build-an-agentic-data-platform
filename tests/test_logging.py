@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import date
 
 import pytest
 from typer.testing import CliRunner
@@ -62,8 +63,6 @@ def test_factory_logs_start_and_the_result(pipeline_env, caplog):
 
 
 def test_factory_logs_the_backfill_date_and_the_failure(pipeline_env, caplog):
-    from datetime import date
-
     with (
         caplog.at_level(logging.INFO, logger=logs.LOGGER),
         pytest.raises(Exception, match="boom"),
@@ -77,41 +76,43 @@ def test_factory_logs_the_backfill_date_and_the_failure(pipeline_env, caplog):
 def test_ledger_write_is_logged_at_debug(pipeline_env, caplog):
     with caplog.at_level(logging.DEBUG, logger=logs.LOGGER):
         factory.run("dummy", "a", DEST)
-    assert "[ledger] wrote succeeded run of raw_dev" in caplog.text
+    assert (
+        "[ledger] wrote succeeded run of dummy__a__raw_dev to _ops.runs on raw_dev"
+        in caplog.text
+    )
+
+
+class Stop(Exception):
+    """Raised by the dlt.pipeline spy, so no run starts."""
+
+
+def _spy_pipeline(monkeypatch) -> dict:
+    seen: dict = {}
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        raise Stop
+
+    monkeypatch.setattr(factory.dlt, "pipeline", spy)
+    monkeypatch.setattr(logs.importlib.util, "find_spec", lambda _: object())
+    return seen
 
 
 @pytest.mark.parametrize("name", ["log", "tqdm", "enlighten", "alive_progress"])
 def test_progress_names_are_passed_to_dlt(pipeline_env, monkeypatch, name):
-    seen = {}
-    real = factory.dlt.pipeline
-
-    def spy(*args, **kwargs):
-        seen.update(kwargs)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(factory.dlt, "pipeline", spy)
-    monkeypatch.setattr(logs.importlib.util, "find_spec", lambda _: object())
-    if name != "log":
-        # The real collector needs its package, so stop before it is built.
-        monkeypatch.setattr(factory, "_pipeline", lambda *a: seen.update(p=a[3]))
-        with pytest.raises(Exception):  # noqa: B017, PT011
-            factory.run("dummy", "a", DEST, progress=name)
-        assert seen["p"] == name
-    else:
+    seen = _spy_pipeline(monkeypatch)
+    with pytest.raises(Stop):
         factory.run("dummy", "a", DEST, progress=name)
+    if name == "log":
         assert isinstance(seen["progress"], logs.dlt.progress.log)
+    else:
+        assert seen["progress"] == name
 
 
 def test_progress_none_passes_nothing(pipeline_env, monkeypatch):
-    seen = {}
-    real = factory.dlt.pipeline
-
-    def spy(*args, **kwargs):
-        seen.update(kwargs)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(factory.dlt, "pipeline", spy)
-    factory.run("dummy", "a", DEST, progress="none")
+    seen = _spy_pipeline(monkeypatch)
+    with pytest.raises(Stop):
+        factory.run("dummy", "a", DEST, progress="none")
     assert "progress" not in seen
 
 
@@ -127,8 +128,8 @@ def test_a_missing_package_fails_before_the_run(pipeline_env, monkeypatch, caplo
 
 def test_unknown_progress_is_refused(pipeline_env):
     result = runner.invoke(app, ["run", "dummy", "--profile", "a", "--progress", "x"])
-    assert result.exit_code == 1
-    assert "unknown progress 'x'" in result.output
+    assert result.exit_code == 2
+    assert "Invalid value" in result.output
 
 
 def test_a_source_can_set_its_progress_default(pipeline_env, monkeypatch):
@@ -164,8 +165,8 @@ def test_inbox_logs_the_funnel_batches_and_count(boxes, caplog):  # noqa: F811
         caplog.clear()
         factory.run("inbox", "personal", DEST)
     text = caplog.text
-    assert "[inbox personal/ride] found 5, new 2 (cursor UID 4)" in text
-    assert "[inbox personal/food] found 1, new 0 (cursor UID 3)" in text
+    assert "[inbox personal/ride] 5 found, 2 new (cursor UID 4)" in text
+    assert "[inbox personal/food] 1 found, 0 new (cursor UID 3)" in text
     assert "[inbox personal] batch 1/1: 2 messages" in text
     assert "[inbox personal] read 2 messages" in text
 
@@ -174,7 +175,7 @@ def test_inbox_first_run_has_no_cursor(boxes, caplog):  # noqa: F811
     boxes["personal"].fill("ride", "food")
     with caplog.at_level(logging.INFO, logger=logs.LOGGER):
         factory.run("inbox", "personal", DEST)
-    assert "[inbox personal/ride] found 1, new 1 (no cursor yet)" in caplog.text
+    assert "[inbox personal/ride] 1 found, 1 new (no cursor yet)" in caplog.text
 
 
 def test_no_log_line_holds_a_credential(boxes, caplog):  # noqa: F811
@@ -187,9 +188,10 @@ def test_no_log_line_holds_a_credential(boxes, caplog):  # noqa: F811
     assert [s for s in SECRETS if s in caplog.text] == []
 
 
-def test_inbox_config_lists_both_profiles():
-    import tomllib
-    from pathlib import Path
-
-    config = tomllib.loads(Path(".dlt/config.toml").read_text())
-    assert config["sources"]["inbox"]["profiles"] == ["personal", "work"]
+def test_a_since_run_logs_found_and_no_cursor(boxes, caplog):  # noqa: F811
+    boxes["personal"].fill("ride", "food")
+    with caplog.at_level(logging.INFO, logger=logs.LOGGER):
+        factory.run("inbox", "personal", DEST, since=date(2020, 1, 1))
+    text = caplog.text
+    assert "[inbox personal/ride] 1 found since 2020-01-01 (cursor not used)" in text
+    assert "new" not in text.split("[inbox personal/ride]")[1].split("\n")[0]

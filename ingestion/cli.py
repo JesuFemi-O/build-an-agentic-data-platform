@@ -104,11 +104,8 @@ def run(  # noqa: PLR0913 - each argument is one CLI option
         str | None, typer.Option(help="Load items from this date, YYYY-MM-DD.")
     ] = None,
     progress: Annotated[
-        str | None,
-        typer.Option(
-            help=f"Progress output: {', '.join(logs.PROGRESS)}. "
-            "Default: the source's config, else log."
-        ),
+        logs.Progress | None,
+        typer.Option(help="Progress output. Default: the source's config, else log."),
     ] = None,
     as_json: Annotated[
         bool, typer.Option("--json", help="Print the full load info as JSON.")
@@ -124,7 +121,12 @@ def run(  # noqa: PLR0913 - each argument is one CLI option
             else None
         )
         infos = factory.run_all(
-            source, profile, dest, resources=names, since=since_date, progress=progress
+            source,
+            profile,
+            dest,
+            resources=names,
+            since=since_date,
+            progress=progress.value if progress else None,
         )
     except factory.RunsFailed as exc:
         causes = "; ".join(f"{n}: {_cause(e)}" for n, e in exc.errors.items())

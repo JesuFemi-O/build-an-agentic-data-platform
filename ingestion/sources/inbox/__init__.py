@@ -145,11 +145,6 @@ def start_uid(state: dict[str, Any], group: SenderGroup) -> int:
     return int(state["groups"][group.name]["last_uid"]) + 1
 
 
-def window(uids: list[int], max_messages: int) -> list[int]:
-    """Return the lowest `max_messages` UIDs of a sorted list. 0 means all."""
-    return uids[:max_messages] if max_messages else uids
-
-
 def save_cursors(
     state: dict[str, Any],
     mailbox: tuple[int, str],

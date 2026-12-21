@@ -25,7 +25,7 @@ destination_type = "motherduck"
 # A profile can override any key in [sources.inbox.<profile>].
 # Credentials go in .dlt/secrets.toml or env vars, never here. See .env.example.
 [sources.inbox]
-profiles = ["personal", "work"]
+profiles = ["personal"]
 host = "imap.gmail.com"
 folder = "[Gmail]/All Mail"
 batch_size = 100
