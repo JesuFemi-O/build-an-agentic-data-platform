@@ -1,0 +1,31 @@
+"""The source registry validates each entry (ADR 0020)."""
+
+import pytest
+
+from ingestion.sources.registry import SOURCES, SourceSpec
+
+
+def _build(instance, since):
+    raise NotImplementedError
+
+
+def test_registry_starts_empty():
+    assert SOURCES == {}
+
+
+def test_custom_source_needs_no_upstream():
+    spec = SourceSpec(name="x", kind="custom", build=_build)
+    assert spec.upstream is None
+    assert spec.instances is False
+
+
+@pytest.mark.parametrize("kind", ["core", "verified"])
+def test_core_and_verified_need_upstream(kind):
+    with pytest.raises(ValueError, match="upstream"):
+        SourceSpec(name="x", kind=kind, build=_build)
+    assert SourceSpec(name="x", kind=kind, build=_build, upstream="dlt.x").upstream
+
+
+def test_invalid_kind_is_rejected():
+    with pytest.raises(ValueError, match="kind"):
+        SourceSpec(name="x", kind="other", build=_build)
