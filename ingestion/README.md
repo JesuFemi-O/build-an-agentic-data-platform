@@ -25,7 +25,7 @@ uv run adp run inbox --instance personal --resources emails --since 2024-01-01
 uv run adp runs --last 10                                 # the run ledger
 ```
 
-`--dest` is `raw_dev` (default) or `raw_prod`. An unknown source or destination exits with a non-zero code. Use `raw_prod` only when a task says so.
+`--dest` is any `[destination.*]` name in dlt config. It defaults to `raw_dev`. An unknown source or destination exits with a non-zero code. Use `raw_prod` only when a task says so.
 
 ## Where to start
 

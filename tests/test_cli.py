@@ -96,3 +96,14 @@ def test_runs_with_an_unreadable_ledger_prints_one_error(pipeline_env, monkeypat
     assert result.exit_code == 1
     assert "cannot read the run ledger: OSError: ledger offline" in result.output
     assert "Traceback" not in result.output
+
+
+def test_dest_names_come_from_config(pipeline_env):
+    # raw_staged exists only in test config. It has no SQL, so `runs` fails
+    # later, at the ledger read, not at name validation.
+    result = runner.invoke(app, ["runs", "--dest", "raw_staged"])
+    assert "unknown destination" not in result.output
+    bad = runner.invoke(app, ["runs", "--dest", "nowhere"])
+    assert bad.exit_code != 0
+    assert "raw_dev" in bad.output
+    assert "raw_staged" in bad.output

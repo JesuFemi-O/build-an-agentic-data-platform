@@ -4,27 +4,41 @@ It never prints credentials. Errors show the exception text only.
 """
 
 import json
+from collections.abc import Mapping
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
+from dlt.common.configuration.container import Container
+from dlt.common.configuration.specs.pluggable_run_context import PluggableRunContext
 
 from ingestion import factory, ledger
 from ingestion.sources.registry import SOURCES
-
-# Keep in step with the [destination.*] tables in .dlt/config.toml.
-DESTINATIONS = ("raw_dev", "raw_prod")
 
 app = typer.Typer(
     help="Run and inspect the data platform pipelines.", no_args_is_help=True
 )
 
 
+def destinations() -> list[str]:
+    """Return the destination names in `[destination.*]` across config providers.
+
+    Only names are read, never values. Destinations set only in environment
+    variables are not found.
+    """
+    providers = Container()[PluggableRunContext].providers.providers
+    found: set[str] = set()
+    for provider in providers:
+        value, _ = provider.get_value("destination", Any, None)
+        if isinstance(value, Mapping):
+            found.update(k for k, v in value.items() if isinstance(v, Mapping))
+    return sorted(found)
+
+
 def _check_dest(dest: str) -> str:
-    if dest not in DESTINATIONS:
-        raise typer.BadParameter(
-            f"unknown destination {dest!r}. Use one of {DESTINATIONS}"
-        )
+    known = destinations()
+    if dest not in known:
+        raise typer.BadParameter(f"unknown destination {dest!r}. Configured: {known}")
     return dest
 
 
@@ -43,7 +57,8 @@ def run(
     dest: Annotated[
         str,
         typer.Option(
-            help="Named destination: raw_dev or raw_prod.", callback=_check_dest
+            help="Named destination from `[destination.*]` in config.",
+            callback=_check_dest,
         ),
     ] = "raw_dev",
     instance: Annotated[
@@ -91,7 +106,8 @@ def runs(
     dest: Annotated[
         str,
         typer.Option(
-            help="Named destination: raw_dev or raw_prod.", callback=_check_dest
+            help="Named destination from `[destination.*]` in config.",
+            callback=_check_dest,
         ),
     ] = "raw_dev",
 ) -> None:
