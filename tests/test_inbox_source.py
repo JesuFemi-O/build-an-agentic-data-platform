@@ -46,8 +46,11 @@ FOOD = '[sources.inbox.senders.food]\nfrom = ["food.example"]\n'
 SHOP = '[sources.inbox.senders.shop]\nfrom = ["shop.example"]\n'
 
 
-def use_config(senders: str):
-    providers = [EnvironProvider(), StringTomlProvider(BASE + senders)]
+def use_config(senders: str, cap: int | None = None):
+    """Use BASE plus `senders`. `cap` sets `max_messages` in [sources.inbox]."""
+    shared = "" if cap is None else f"max_messages = {cap}\n"
+    toml = BASE.replace("timeout = 5\n", "timeout = 5\n" + shared) + senders
+    providers = [EnvironProvider(), StringTomlProvider(toml)]
     return Container()[PluggableRunContext].use_providers(
         ConfigProvidersContainer(providers)
     )
@@ -285,3 +288,80 @@ def test_no_credential_in_logs_rows_or_files(boxes, tmp_path, caplog):
         if path.is_file() and re.search(pattern, path.read_bytes())
     ]
     assert leaks == []
+
+
+def test_a_large_backfill_finishes_over_several_runs(boxes, tmp_path, caplog):
+    box = boxes["personal"]
+    box.fill("ride", "food", "ride", "food", "ride")
+    with use_config(RIDE + FOOD, cap=2), caplog.at_level(logging.INFO):
+        for _ in range(4):
+            _run()
+    assert "stopped at max_messages=2, 3 messages left. Run again" in caplog.text
+    assert "1 messages left" in caplog.text
+    assert _loaded(4) == [2, 2, 1, 0]
+    # No duplicates and no gaps: each UID is fetched once, in order.
+    assert box.fetched == [1, 2, 3, 4, 5]
+    assert [r[2] for r in _rows(tmp_path)] == [1, 2, 3, 4, 5]
+    assert box.starts() == {"ride": 6, "food": 5}
+
+
+@pytest.mark.parametrize("status", ["NO", "BAD"])
+def test_a_failed_run_keeps_the_earlier_capped_progress(boxes, tmp_path, status):
+    box = boxes["personal"]
+    box.fill("ride", "ride", "ride", "ride", "ride", "ride")
+    with use_config(RIDE + FOOD, cap=3):
+        _run()  # reads 1, 2, 3 in two batches
+        # The next window is 4, 5, 6. Batch (4, 5) is read, then (6) fails.
+        box.fail_fetch = (box.fetches + 2, status)
+        with pytest.raises(Exception, match="IMAP FETCH failed"):
+            _run()
+        box.fail_fetch = None
+        _run()
+    assert box.starts()["ride"] == 4
+    assert _loaded(3) == [3, 0, 3]
+    assert [r[2] for r in _rows(tmp_path)] == [1, 2, 3, 4, 5, 6]
+
+
+def test_a_window_moves_each_group_cursor(boxes, tmp_path):
+    box = boxes["personal"]
+    box.fill("ride", "ride", "food", "ride", "food", "shop")
+    with use_config(RIDE + FOOD + SHOP, cap=3):
+        _run()  # window 1-3: ride to 2, food to 3, shop keeps 0
+        _run()  # window 4-6
+        assert box.starts() == {"ride": 3, "food": 4, "shop": 1}
+        _run()
+        assert box.starts() == {"ride": 5, "food": 6, "shop": 7}
+    # A new group backfills in windows. Ride has a new UID above the window.
+    box.fill("bank", "bank", "ride")
+    bank = SHOP.replace("shop", "bank")
+    with use_config(RIDE + FOOD + SHOP + bank, cap=2):
+        _run()  # window 7-8: only bank moves
+        _run()  # window 9: only ride moves
+        assert box.starts() == {"ride": 5, "food": 6, "shop": 7, "bank": 9}
+        _run()
+        assert box.starts() == {"ride": 10, "food": 6, "shop": 7, "bank": 9}
+        # A new UIDVALIDITY resets every group, and the cap still applies.
+        box.uidvalidity = 2
+        _run()
+        assert box.starts() == {"ride": 1, "food": 1, "shop": 1, "bank": 1}
+    assert _loaded(4) == [2, 1, 0, 2]
+    assert box.fetched == [*range(1, 10), 1, 2]
+
+
+def test_since_is_capped_and_moves_no_cursor(boxes, tmp_path, monkeypatch, caplog):
+    box = boxes["personal"]
+    box.fill("ride", "ride", "ride")
+    with use_config(RIDE + FOOD, cap=2), caplog.at_level(logging.INFO):
+        for _ in range(2):
+            factory.run("inbox", "personal", DEST, since=date(2024, 1, 1))
+        assert "1 messages left. A since run moves no cursor" in caplog.text
+        assert box.fetched == [1, 2, 1, 2]
+        # A profile section overrides the shared cap. 0 means no cap.
+        monkeypatch.setenv("SOURCES__INBOX__PERSONAL__MAX_MESSAGES", "0")
+        factory.run("inbox", "personal", DEST, since=date(2024, 1, 1))
+        assert box.fetched[4:] == [1, 2, 3]
+        _run()
+    assert box.starts() == {"ride": 1, "food": 1}
+    monkeypatch.setenv("SOURCES__INBOX__PERSONAL__MAX_MESSAGES", "-1")
+    with pytest.raises(Exception, match="max_messages must be 0"):
+        _run()

@@ -31,6 +31,10 @@ folder = "[Gmail]/All Mail"
 batch_size = 100
 # Seconds to wait for the IMAP server before a run fails.
 timeout = 60
+# The most messages one run reads (0 = no cap). A large backfill then loads
+# over several runs, and a failed run loses one window only. Run again until
+# the log no longer says "messages left".
+max_messages = 2000
 
 # Sender groups. Each group has its own UID cursor and names the
 # `sender_group` column. `from` holds addresses or domains. An optional
