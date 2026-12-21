@@ -8,6 +8,7 @@ from typing import Literal, get_args
 from dlt.extract import DltSource
 
 from ingestion.sources.csv_demo import csv_demo
+from ingestion.sources.fx_rates import fx_rates
 from ingestion.sources.inbox import inbox
 
 Kind = Literal["core", "verified", "custom"]
@@ -51,5 +52,11 @@ SOURCES: dict[str, SourceSpec] = {
         kind="core",
         build=csv_demo,
         upstream="dlt.sources.filesystem",
+    ),
+    "fx_rates": SourceSpec(
+        name="fx_rates",
+        kind="core",
+        build=fx_rates,
+        upstream="dlt.sources.rest_api + dlt.sources.filesystem",
     ),
 }

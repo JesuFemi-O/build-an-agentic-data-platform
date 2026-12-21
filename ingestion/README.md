@@ -29,6 +29,18 @@ In one inbox run, each sender group reads at most `max_messages` emails (2000 by
 
 `--dest` is any `[destination.*]` name in dlt config. It defaults to `raw_dev`. An unknown source or destination exits with a non-zero code. Use `raw_prod` only when a task says so.
 
+## FX rates
+
+The `fx_rates` source loads daily rates to NGN into `raw.fx_rates` ([ADR 0031](../docs/decisions/modelling/0031-fx-rate-source.md)). It needs no key.
+
+- `rates` calls Frankfurter v2 for each currency in `[sources.fx_rates]`. It merges on `(rate_date, base, quote)`. Each run loads the last 7 days again.
+- `manual_rates` reads `ingestion/sources/fx_rates/manual_rates.csv`. Add a row there for a missing or wrong API rate. Columns are `rate_date`, `base`, `quote` and `rate`. The table is replaced on every run. dlt creates it only when the CSV has at least one row.
+
+```bash
+uv run adp run fx_rates --dest raw_dev                    # first run starts at start_date
+uv run adp run fx_rates --dest raw_dev --since 2020-01-01 # start earlier, for a new currency
+```
+
 ## Template report
 
 The template report groups the loaded emails by sender group and HTML template. Use it to pick emails to redact into parser fixtures ([ADR 0008](../docs/decisions/ingestion/0008-parse-receipts-in-python.md)).
