@@ -103,14 +103,24 @@ def test_row_has_exactly_these_columns() -> None:
     }
 
 
+def _id_of(header: str) -> tuple[bytes, str]:
+    raw = f"Message-ID: {header}\r\nSubject: x\r\n\r\nbody\r\n".encode()
+    return raw, to_row(raw, inbox_id="inbox-a", uid=1, uidvalidity=1)["message_id"]
+
+
 @pytest.mark.parametrize(
     "header",
-    ["<ABC@Example.com>", "abc@example.com", " <abc@example.com> ", "<>"],
+    [
+        "<ABC@Example.com>",
+        "abc@example.com",
+        " <abc@example.com> ",
+        "<abc@example.com> (comment)",
+    ],
 )
 def test_message_id_is_normalised(header: str) -> None:
-    raw = f"Message-ID: {header}\r\nSubject: x\r\n\r\nbody\r\n".encode()
-    result = to_row(raw, inbox_id="inbox-a", uid=1, uidvalidity=1)["message_id"]
-    if header == "<>":
-        assert result == fallback_key(raw)
-    else:
-        assert result == "abc@example.com"
+    assert _id_of(header)[1] == "abc@example.com"
+
+
+def test_empty_brackets_use_the_fallback_key() -> None:
+    raw, result = _id_of("<>")
+    assert result == fallback_key(raw)

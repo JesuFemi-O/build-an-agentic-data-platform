@@ -42,10 +42,18 @@ def _header(msg: EmailMessage, name: str) -> str | None:
 
 
 def _message_id(msg: EmailMessage) -> str | None:
-    """Return the Message-ID without spaces and ``<>``, in lowercase."""
+    """Return the Message-ID without spaces and ``<>``, in lowercase.
+
+    The key ignores case on purpose, so ids that differ only in case match.
+    With ``<id> (comment)`` only the text between the brackets is kept.
+    """
     value = _header(msg, "Message-ID")
     if value is None:
         return None
+    start = value.find("<")
+    end = value.find(">", start + 1) if start != -1 else -1
+    if end != -1:
+        value = value[start + 1 : end]
     return value.strip("<> \t\r\n").lower() or None
 
 
