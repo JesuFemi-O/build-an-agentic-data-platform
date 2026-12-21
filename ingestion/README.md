@@ -21,7 +21,7 @@ The CLI is `adp` ([ADR 0027](../docs/decisions/ingestion/0027-cli-name-and-packa
 uv run adp sources                                        # registered sources
 uv run adp run inbox --instance personal --dest raw_dev   # one inbox, local
 uv run adp run inbox --instance all --dest raw_dev        # every configured inbox
-uv run adp run inbox --resources emails --since 2024-01-01
+uv run adp run inbox --instance personal --resources emails --since 2024-01-01
 uv run adp runs --last 10                                 # the run ledger
 ```
 

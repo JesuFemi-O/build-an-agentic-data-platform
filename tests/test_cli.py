@@ -80,3 +80,19 @@ def test_unknown_instance_exits_non_zero(pipeline_env):
     result = runner.invoke(app, ["run", "dummy", "--instance", "zzz"])
     assert result.exit_code == 1
     assert "no instance" in result.output
+
+
+def test_failed_run_prints_the_cause(pipeline_env):
+    result = runner.invoke(app, ["run", "broken"])
+    assert "boom" in result.output
+
+
+def test_runs_with_an_unreadable_ledger_prints_one_error(pipeline_env, monkeypatch):
+    def fail(dest, last):
+        raise OSError("ledger offline")
+
+    monkeypatch.setattr("ingestion.cli.ledger.read_runs", fail)
+    result = runner.invoke(app, ["runs"])
+    assert result.exit_code == 1
+    assert "cannot read the run ledger: OSError: ledger offline" in result.output
+    assert "Traceback" not in result.output

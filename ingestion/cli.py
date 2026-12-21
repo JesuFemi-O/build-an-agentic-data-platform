@@ -12,6 +12,7 @@ import typer
 from ingestion import factory, ledger
 from ingestion.sources.registry import SOURCES
 
+# Keep in step with the [destination.*] tables in .dlt/config.toml.
 DESTINATIONS = ("raw_dev", "raw_prod")
 
 app = typer.Typer(
@@ -30,6 +31,10 @@ def _check_dest(dest: str) -> str:
 def _fail(message: str) -> typer.Exit:
     typer.echo(f"error: {message}", err=True)
     return typer.Exit(code=1)
+
+
+def _cause(exc: BaseException) -> str:
+    return f"{type(exc).__name__}: {exc}"
 
 
 @app.command()
@@ -63,10 +68,13 @@ def run(
         infos = factory.run_all(
             source, instance, dest, resources=names, since=since_date
         )
+    except factory.RunsFailed as exc:
+        causes = "; ".join(f"{n}: {_cause(e)}" for n, e in exc.errors.items())
+        raise _fail(f"{exc} ({causes})") from exc
     except ValueError as exc:
         raise _fail(str(exc)) from exc
     except Exception as exc:
-        raise _fail(f"{type(exc).__name__}: {exc}") from exc
+        raise _fail(_cause(exc)) from exc
     typer.echo(f"ok: {len(infos)} run(s) of {source} into {dest}")
 
 
@@ -88,5 +96,9 @@ def runs(
     ] = "raw_dev",
 ) -> None:
     """Show the newest runs from the run ledger, newest first."""
-    for row in ledger.read_runs(dest, last=last):
+    try:
+        rows = ledger.read_runs(dest, last=last)
+    except Exception as exc:
+        raise _fail(f"cannot read the run ledger: {_cause(exc)}") from exc
+    for row in rows:
         typer.echo(json.dumps(row, default=str))
