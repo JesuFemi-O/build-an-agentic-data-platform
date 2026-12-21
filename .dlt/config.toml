@@ -7,3 +7,16 @@ destination_type = "duckdb"
 
 [destination.raw_prod]
 destination_type = "motherduck"
+
+# Optional staging (read by ingestion/factory.py). raw_dev and raw_prod load
+# directly. A warehouse such as Redshift can load through a staging bucket.
+# The bucket goes in DESTINATION__S3_STAGE__BUCKET_URL, never in this file.
+#
+# [destination.raw_redshift]
+# destination_type = "redshift"
+#
+# [destination.s3_stage]
+# destination_type = "filesystem"
+#
+# [ingestion.destinations.raw_redshift]
+# staging = "s3_stage"
