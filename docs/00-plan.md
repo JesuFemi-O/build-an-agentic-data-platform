@@ -440,16 +440,16 @@ dlt already has the three objects we want. We keep them apart in the code and on
 | --- | --- | --- | --- |
 | **Source** | A `@dlt.source` function that returns resources | `ingestion/sources/<name>/` | `inbox` |
 | **Resource** | One stream of rows inside a source | Same module as its source | `emails`, `parsed_receipts` |
-| **Source instance** | The same source with its own config section (dlt's `source.clone(section=...)`) | `config.toml` | `inbox.personal`, `inbox.old` |
+| **Source profile** | The same source with its own config section (dlt's `source.clone(section=...)`) | `config.toml` | `inbox.personal`, `inbox.old` |
 | **Destination** | A *named destination* whose type and credentials come from config, not code | `config.toml` + `secrets.toml` | `raw_dev` (DuckDB file), `raw_prod` (MotherDuck) |
 | **Pipeline** | `dlt.pipeline(...)`: runs a source into a destination and keeps the state | Built by the factory, never written by hand | `inbox__personal__raw_prod` |
 
 **The factory** is one small module (about 100 lines) that:
 
 1. Looks the source up in a **registry** (a plain dict: `{"inbox": inbox_source}`, so a beginner can read it in one glance).
-2. Clones it for the instance (`--instance personal`) and picks resources (`--resources emails`).
+2. Clones it for the profile (`--profile personal`) and picks resources (`--resources emails`).
 3. Resolves the named destination (`--dest raw_prod`).
-4. Builds the pipeline with a **derived, stable name**: `{source}__{instance}__{destination}`.
+4. Builds the pipeline with a **derived, stable name**: `{source}__{profile}__{destination}`.
 5. Runs it and writes a row to the **run ledger** (C13): when, how long, rows per table, status.
 
 Why the name matters: dlt stores incremental state (like "last email UID seen") under the pipeline name. If the name changes between runs, dlt thinks it's a new pipeline and reloads everything. Deriving it from the three parts makes that impossible to get wrong, and it keeps dev and prod state apart.
@@ -458,9 +458,9 @@ Why the name matters: dlt stores incremental state (like "last email UID seen") 
 
 ```bash
 dp sources                                   # list registered sources and resources
-dp run inbox --instance personal --dest raw_dev
-dp run inbox --instance all --dest raw_prod  # every configured inbox
-dp run inbox --instance personal --dest raw_dev --resources emails --since 2024-01-01   # backfill (C2)
+dp run inbox --profile personal --dest raw_dev
+dp run inbox --profile all --dest raw_prod  # every configured inbox
+dp run inbox --profile personal --dest raw_dev --resources emails --since 2024-01-01   # backfill (C2)
 dp runs --last 10                            # read the run ledger
 ```
 
@@ -504,7 +504,7 @@ Each milestone ends with something you can show, a teaching note in `docs/`, and
 | --- | --- | --- | --- |
 | P0 ✅ | **Finish planning** (done 2026-12-20, ADRs 0001 to 0023): write ADRs for D1 to D16, `CLAUDE.md` and `AGENTS.md`, our dlt skill (first draft), pin dbt and MotherDuck plugin versions, `.mcp.json` | Every decision has an accepted ADR | outside the build budget |
 | M0 | **Foundations**: uv project, ruff, pytest, Makefile, Dockerfile, CI skeleton (lint + tests), `.env.example`, MotherDuck account and 2 service accounts, Gmail app passwords | `make check` passes locally and in CI, `.gitignore` blocks secrets [C14] | 1h |
-| M1 | **Pipeline framework + inbox source**: registry, named destinations, factory with derived pipeline names, Typer CLI, run ledger; inbox source reworked per D14, one instance per inbox, incremental + `--since` backfill | `dp run inbox --instance all --dest raw_dev` loads every Uber and Glovo email; a second run loads only new ones; `dp runs` shows both; a small CSV loads through the same CLI with the core `filesystem` source, proving the source contract [C1, C2, C13, C15] | 2.5h |
+| M1 | **Pipeline framework + inbox source**: registry, named destinations, factory with derived pipeline names, Typer CLI, run ledger; inbox source reworked per D14, one profile per inbox, incremental + `--since` backfill | `dp run inbox --profile all --dest raw_dev` loads every Uber and Glovo email; a second run loads only new ones; `dp runs` shows both; a small CSV loads through the same CLI with the core `filesystem` source, proving the source contract [C1, C2, C13, C15] | 2.5h |
 | M2 | **Parsers + FX**: pure parser per template, fixtures, `parsed_receipts` transformer, parser failure table, sender-to-parser routing; `fx_rates` loaded | 95%+ of emails parse, failures listed, adding a sender is one module + one line [C6, C15] | 2h |
 | M3 | **Model**: dbt staging, intermediate (dedupe, FX), marts, tests, unit tests in CI, source freshness, docs | `dbt build` green on dev, `mart_wrapped_<year>` has real numbers, rebuilding from raw needs no re-ingest [C3, C5, C6] | 2h |
 | M4 | **Prod + access**: `raw` and `analytics` on MotherDuck owned by `svc_pipeline`; restricted share of `marts.*` granted to `svc_reader`; SQL in `warehouse/` | Same commands with `--dest raw_prod` / `--target prod`; `svc_reader` reads marts and can't see `raw` [C4, C7, C8] | 1h |
