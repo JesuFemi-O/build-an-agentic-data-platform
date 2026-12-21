@@ -13,6 +13,7 @@ The pipeline name holds the instance, so incremental state stays separate.
 """
 
 import logging
+import re
 import time
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
@@ -27,6 +28,8 @@ from ingestion.sources.registry import SOURCES, SourceSpec
 
 ALL = "all"
 DEFAULT_INSTANCE = "default"
+# Instance names go into pipeline names, so `__` would make a name ambiguous.
+INSTANCE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +62,23 @@ def list_instances(source: str) -> list[str]:
     if not get_spec(source).instances:
         return [DEFAULT_INSTANCE]
     names = dlt.config.get(f"sources.{source}.instances", list)
-    return [str(n) for n in names] if names else [DEFAULT_INSTANCE]
+    if not names:
+        return [DEFAULT_INSTANCE]
+    return _check_names(source, [str(n) for n in names])
+
+
+def _check_names(source: str, names: list[str]) -> list[str]:
+    """Raise `ValueError` for a bad or repeated instance name."""
+    for name in names:
+        if not INSTANCE_NAME.match(name) or "__" in name or name == ALL:
+            raise ValueError(
+                f"source {source!r}: bad instance name {name!r}. Use lowercase "
+                "letters, digits and single underscores, start with a letter, "
+                "and do not use 'all'."
+            )
+    if len(set(names)) != len(names):
+        raise ValueError(f"source {source!r}: instance names repeat: {names}")
+    return names
 
 
 def resolve_instances(source: str, instance: str | None) -> list[str]:

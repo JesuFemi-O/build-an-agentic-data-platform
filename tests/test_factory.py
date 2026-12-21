@@ -43,6 +43,23 @@ def test_instances_key_can_come_from_env(pipeline_env, monkeypatch):
     assert factory.list_instances("unlisted") == ["x", "y"]
 
 
+@pytest.mark.parametrize(
+    ("value", "match"),
+    [
+        ('["Work"]', "bad instance name"),
+        ('["1st"]', "bad instance name"),
+        ('["my-inbox"]', "bad instance name"),
+        ('["a__b"]', "bad instance name"),
+        ('["all"]', "bad instance name"),
+        ('["a", "a"]', "repeat"),
+    ],
+)
+def test_bad_instance_names_are_rejected(pipeline_env, monkeypatch, value, match):
+    monkeypatch.setenv("SOURCES__UNLISTED__INSTANCES", value)
+    with pytest.raises(ValueError, match=match):
+        factory.list_instances("unlisted")
+
+
 @pytest.mark.parametrize("name", ["credentials", "items", "c", "default"])
 def test_unknown_instance_is_rejected(pipeline_env, name):
     with pytest.raises(ValueError, match="has no instance"):
