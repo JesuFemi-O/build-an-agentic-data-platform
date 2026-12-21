@@ -8,7 +8,7 @@ The code that reads receipt emails from Gmail and loads them into the `raw` data
 
 - `sources/<name>/`: one folder per dlt source. A registry dict lists every source ([ADR 0020](../docs/decisions/ingestion/0020-source-contract.md)).
 - `parsers/`: pure functions, one per sender template ([ADR 0008](../docs/decisions/ingestion/0008-parse-receipts-in-python.md)).
-- The factory assembles each pipeline at run time from a source instance and a named destination ([ADR 0009](../docs/decisions/ingestion/0009-runtime-pipeline-factory.md)).
+- The factory assembles each pipeline at run time from a source profile and a named destination ([ADR 0009](../docs/decisions/ingestion/0009-runtime-pipeline-factory.md)).
 - `.dlt/config.toml` holds settings. Secrets never enter the repo.
 
 The inbox source is our own, not dlt's verified source ([ADR 0007](../docs/decisions/ingestion/0007-own-the-inbox-source.md)).
@@ -19,9 +19,9 @@ The CLI is `adp` ([ADR 0027](../docs/decisions/ingestion/0027-cli-name-and-packa
 
 ```bash
 uv run adp sources                                        # registered sources
-uv run adp run inbox --instance personal --dest raw_dev   # one inbox, local
-uv run adp run inbox --instance all --dest raw_dev        # every configured inbox
-uv run adp run inbox --instance personal --resources emails --since 2024-01-01
+uv run adp run inbox --profile personal --dest raw_dev   # one inbox, local
+uv run adp run inbox --profile all --dest raw_dev        # every configured inbox
+uv run adp run inbox --profile personal --resources emails --since 2024-01-01
 uv run adp runs --last 10                                 # the run ledger
 ```
 

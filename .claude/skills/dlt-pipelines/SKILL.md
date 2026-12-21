@@ -15,9 +15,9 @@ See [ADR 0009](../../../docs/decisions/ingestion/0009-runtime-pipeline-factory.m
 | --- | --- | --- |
 | **Source** | `ingestion/sources/<name>/__init__.py`, a `@dlt.source` function | Registered in the one registry dict. Knows nothing about destinations. |
 | **Resource** | Same module as its source | Named as a noun (`emails`, `parsed_receipts`). `write_disposition="merge"` with a stable `primary_key`. |
-| **Source instance** | `config.toml` section, e.g. `[sources.inbox.personal]` | Created with `source.clone(section="personal")`. One per inbox. Instance ids are aliases, never email addresses. |
+| **Source profile** | `config.toml` section, e.g. `[sources.inbox.personal]` | Created with `source.clone(section="personal")`. One per inbox. Profile names are aliases, never email addresses. |
 | **Destination** | Named destination in toml, e.g. `[destination.raw_dev] destination_type = "duckdb"` | Code refers to it only by name (`raw_dev`, `raw_prod`). |
-| **Pipeline** | Built by the factory | Name is always `{source}__{instance}__{destination}`. Never call `dlt.pipeline()` yourself. |
+| **Pipeline** | Built by the factory | Name is always `{source}__{profile}__{destination}`. Never call `dlt.pipeline()` yourself. |
 
 Why the pipeline name matters: dlt keeps incremental state (cursors like the last IMAP UID) under the pipeline name, in the pipeline's working folder and in the destination. Rename a pipeline and dlt starts from scratch. The factory derives the name so it can't drift, and dev and prod never share state.
 
@@ -27,9 +27,9 @@ Use the CLI, not ad-hoc scripts (`adp`, ADR 0027):
 
 ```bash
 uv run adp sources                                          # what's registered
-uv run adp run inbox --instance personal --dest raw_dev     # one inbox, local
-uv run adp run inbox --instance all --dest raw_dev          # every configured inbox
-uv run adp run inbox --instance personal --dest raw_dev --resources emails --since 2024-01-01   # backfill
+uv run adp run inbox --profile personal --dest raw_dev     # one inbox, local
+uv run adp run inbox --profile all --dest raw_dev          # every configured inbox
+uv run adp run inbox --profile personal --dest raw_dev --resources emails --since 2024-01-01   # backfill
 uv run adp runs --last 10                                   # the run ledger (_ops.runs)
 ```
 
@@ -67,7 +67,7 @@ Then, for every kind:
 ## Incremental loading and keys (inbox source)
 
 - Emails are keyed on `(inbox_id, message_id)`, using the `Message-ID` header. IMAP UIDs are only unique inside one mailbox, so they're for the cursor, not the key.
-- The cursor is the IMAP UID, valid only while the mailbox's `UIDVALIDITY` is unchanged. If it changes, do a full reload of that instance.
+- The cursor is the IMAP UID, valid only while the mailbox's `UIDVALIDITY` is unchanged. If it changes, do a full reload of that profile.
 - Search Gmail with `X-GM-RAW` (e.g. `from:uber.com OR from:glovoapp.com`) in `[Gmail]/All Mail`.
 - Store the raw RFC 822 message plus `text_html` and `text_plain`, each decoded with its part's charset.
 
