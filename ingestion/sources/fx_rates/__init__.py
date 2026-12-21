@@ -17,6 +17,14 @@ from dlt.sources.filesystem import filesystem, read_csv_duckdb
 from ingestion.sources.fx_rates.rates import rates
 
 MANUAL_GLOB = "manual_rates.csv"
+# A CSV with whole-number rates must not make `rate` a bigint, then a variant.
+COLUMNS = {
+    "rate_date": {"data_type": "date"},
+    "base": {"data_type": "text"},
+    "quote": {"data_type": "text"},
+    "rate": {"data_type": "double"},
+    "source": {"data_type": "text"},
+}
 
 
 def _tag_manual(row: dict) -> dict:
@@ -34,7 +42,7 @@ def manual_rates(bucket_url: str) -> DltResource:
     files = filesystem(bucket_url=bucket_url, file_glob=MANUAL_GLOB)
     resource = (files | read_csv_duckdb()).with_name("manual_rates")
     resource.add_map(_tag_manual)
-    resource.apply_hints(write_disposition="replace")
+    resource.apply_hints(write_disposition="replace", columns=COLUMNS)
     return resource
 
 
@@ -52,7 +60,6 @@ def fx_rates(
     `profile` is part of the registry contract. This source has one profile.
     `since` starts `rates` at that date and ignores the loaded state.
     """
-    return (
-        rates(base_url, currencies, start_date, since),
-        manual_rates(manual_bucket_url),
-    )
+    api = rates(base_url, currencies, start_date, since)
+    api.apply_hints(columns=COLUMNS)
+    return api, manual_rates(manual_bucket_url)

@@ -58,6 +58,7 @@ file_glob = "*.csv"
 [sources.fx_rates]
 base_url = "https://api.frankfurter.dev"
 # Order currencies. Each one needs a rate to NGN.
+# All currencies share one cursor, so a new or gapped currency needs a `--since` run.
 currencies = ["GBP", "USD", "MXN", "CAD"]
 start_date = "2021-01-01"
 # Hand-kept rows for missing or wrong API rates. Replaced on every run.

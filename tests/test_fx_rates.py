@@ -129,3 +129,21 @@ def test_manual_rates_load_and_a_deleted_row_leaves_raw(fx_env, api):
 def test_sources_lists_fx_rates_as_core(fx_env):
     result = runner.invoke(app, ["sources"])
     assert "fx_rates\tcore\tprofiles=false" in result.output
+
+
+def test_manual_rate_stays_double_when_csv_changes_from_integers_to_decimals(
+    fx_env, api
+):
+    csv = fx_env / "manual" / "manual_rates.csv"
+    csv.write_text(HEADER + "2024-01-02,GBP,NGN,1500\n")
+    _run()
+    csv.write_text(HEADER + "2024-01-02,GBP,NGN,1500.75\n")
+    _run()
+    assert _query(fx_env, "select rate from fx_rates.manual_rates") == [(1500.75,)]
+    columns = _query(
+        fx_env,
+        "select column_name, data_type from information_schema.columns "
+        "where table_schema = 'fx_rates' and table_name = 'manual_rates' "
+        "and column_name like 'rate%'",
+    )
+    assert sorted(columns) == [("rate", "DOUBLE"), ("rate_date", "DATE")]
