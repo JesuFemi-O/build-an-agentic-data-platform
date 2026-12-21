@@ -36,16 +36,21 @@ LEAKY_SUBJECT = f"Your Glovo order for {SENTINEL_NAME}, ₦{SENTINEL_AMOUNT}"
 PLAIN_HTML = '<html><body><div class="a b"><p>Total £1.00</p></div></body></html>'
 
 
+def markers(html: str | None) -> frozenset[str]:
+    return templates.scan(html)[1]
+
+
 def make_db(path: Path, rows: list[tuple]) -> str:
     """Create `inbox.emails` with the columns the report reads."""
     with duckdb.connect(str(path)) as con:
         con.execute("create schema inbox")
         con.execute(
             "create table inbox.emails (sender_group text, inbox_id text, "
-            "uid bigint, subject text, date text, text_html text)"
+            "uidvalidity bigint, uid bigint, subject text, date text, "
+            "text_html text)"
         )
         if rows:
-            insert = "insert into inbox.emails values (?, ?, ?, ?, ?, ?)"
+            insert = "insert into inbox.emails values (?, ?, ?, ?, ?, ?, ?)"
             con.executemany(insert, rows)
     return str(path)
 
@@ -54,6 +59,7 @@ def email(**overrides: object) -> templates.Email:
     values: dict[object, object] = {
         "sender_group": "glovo",
         "inbox_id": "personal",
+        "uidvalidity": 11,
         "uid": 1,
         "subject": "Your order",
         "date": "Tue, 02 Jan 2024 10:00:00 +0000",
@@ -63,34 +69,74 @@ def email(**overrides: object) -> templates.Email:
     return templates.Email(**values)  # type: ignore[arg-type]
 
 
-def test_no_sentinel_reaches_the_output(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    db = make_db(
+def leaky_db(tmp_path: Path) -> str:
+    """Return a temporary DuckDB file whose emails hold every sentinel."""
+    return make_db(
         tmp_path / "raw.duckdb",
         [
             (
                 "glovo",
                 "personal",
+                11,
                 7,
                 LEAKY_SUBJECT,
                 "Mon, 05 Feb 2024 09:00:00 +0100",
                 LEAKY_HTML,
             ),
-            ("uber", "personal", 9, SENTINEL_ADDRESS, "not a date", None),
+            ("uber", "personal", 11, 9, SENTINEL_ADDRESS, "not a date", None),
+            # A malformed marked section. Some Python 3.12 releases raise here.
+            ("uber", "personal", 11, 10, None, None, f"<![ {SENTINEL_NAME}"),
         ],
     )
-    assert templates.main(["--db", db]) == 0
-    out, err = capsys.readouterr()
+
+
+def assert_no_sentinel(out: str, err: str) -> None:
     for sentinel in SENTINELS:
-        assert sentinel not in out
-        assert sentinel not in err
         assert sentinel.lower() not in out.lower()
+        assert sentinel.lower() not in err.lower()
+
+
+def test_no_sentinel_reaches_the_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert templates.main(["--db", leaky_db(tmp_path)]) == 0
+    out, err = capsys.readouterr()
+    assert_no_sentinel(out, err)
     # The report still says something useful about the leaky email.
     assert "your glovo order for *" in out
     assert "Total,Subtotal,₦" in out
     assert "2024-02" in out
-    assert "(personal, 7)" in out
+    assert "(personal, 11, 7)" in out
+
+
+def test_a_parser_error_gives_a_fixed_label(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def broken_feed(self: object, data: str) -> None:
+        raise AssertionError(f"expected name token at {SENTINEL_NAME}")
+
+    monkeypatch.setattr(templates._Structure, "feed", broken_feed)
+    assert templates.main(["--db", leaky_db(tmp_path)]) == 0
+    out, err = capsys.readouterr()
+    assert_no_sentinel(out, err)
+    assert templates.UNPARSED in out
+
+
+def test_any_error_prints_only_its_type(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def broken_add(self: object, email: object, found: object) -> None:
+        raise ValueError(f"cannot read {SENTINEL_NAME} at {SENTINEL_ADDRESS}")
+
+    monkeypatch.setattr(templates.Template, "add", broken_add)
+    assert templates.main(["--db", leaky_db(tmp_path)]) == 1
+    out, err = capsys.readouterr()
+    assert_no_sentinel(out, err)
+    assert "ValueError" in err
 
 
 def test_refuses_a_motherduck_path(capsys: pytest.CaptureFixture[str]) -> None:
@@ -149,6 +195,15 @@ def test_fingerprint_of_missing_html() -> None:
     assert templates.fingerprint("") == templates.NO_HTML
 
 
+def test_repeated_identical_siblings_give_one_fingerprint() -> None:
+    row = "<tr><td>item</td><td>1</td></tr>"
+    tip = '<tr class="tip"><td>Tip</td></tr>'
+    two = templates.fingerprint(f"<table>{row * 2}{tip}</table>")
+    assert templates.fingerprint(f"<table>{row * 3}{tip}</table>") == two
+    assert templates.fingerprint(f"<table>{row}{tip}</table>") == two
+    assert templates.fingerprint(f"<table>{row}{tip}{row}</table>") != two
+
+
 def test_void_and_stray_tags_keep_the_depth_stable() -> None:
     clean = templates.fingerprint("<div><br><p>a</p></div>")
     assert templates.fingerprint("<div><br/><p>a</p></span></div>") == clean
@@ -189,8 +244,17 @@ def test_size_bucket(size: int, bucket: str) -> None:
 
 
 def test_markers_are_allowlisted_names_only() -> None:
-    assert templates.markers("<p>Subtotal ₦5 Total</p>") == {"Total", "Subtotal", "₦"}
-    assert templates.markers(None) == set()
+    assert markers("<p>Subtotal ₦5 Total</p>") == {"Total", "Subtotal", "₦"}
+    assert markers(None) == set()
+
+
+def test_markers_match_whole_words_in_text_nodes_only() -> None:
+    html = (
+        "<html><head><style>.Total { color: red }</style></head>"
+        '<body class="VAT"><p title="Tip">PRIVATE ToolTip Totals</p></body></html>'
+    )
+    assert markers(html) == set()
+    assert markers("<p>VAT: £2</p><p>Tip</p>") == {"VAT", "£", "Tip"}
 
 
 def test_report_groups_by_sender_group_and_fingerprint() -> None:
@@ -209,5 +273,5 @@ def test_report_groups_by_sender_group_and_fingerprint() -> None:
     assert first["size"] == "<10KB"
     assert first["subject_shape"] == "your order"
     assert first["markers"] == "Total,£"
-    assert first["sample"] == "(personal, 2)"
+    assert first["sample"] == "(personal, 11, 2)"
     assert cells[1][2] == "1"

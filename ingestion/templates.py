@@ -4,16 +4,11 @@ It groups the emails in `raw.inbox.emails` by sender group and HTML template,
 so the maintainer can pick emails to redact into fixtures (ADR 0008).
 
 Privacy boundary: the report never prints email text, names, addresses or
-amounts. It prints only these values:
-
-- structure fingerprints (a hash of tag sequence, depth and sorted class names),
-- counts, months and HTML size buckets,
-- subject words from `SUBJECT_WORDS`, with every other word as `*`,
-- marker names from `MARKERS`, and one `(inbox_id, uid)` sample per row.
-
-`inbox_id` is a profile name and `sender_group` is a config name, never an
-address. The tool opens the local DuckDB file in read-only mode. It refuses
-a MotherDuck path.
+amounts. It prints only structure fingerprints, counts, months, size buckets,
+subject words from `SUBJECT_WORDS`, marker names from `MARKERS` and one
+`(inbox_id, uidvalidity, uid)` sample per row. An error prints its type only,
+because a message can quote email text. The tool opens the local DuckDB file
+in read-only mode and refuses a MotherDuck path.
 
 Run it with `uv run python -m ingestion.templates [--db PATH]`.
 """
@@ -34,7 +29,10 @@ import duckdb
 DEFAULT_DB = "data/raw.duckdb"
 DB_ENV = "DESTINATION__RAW_DEV__CREDENTIALS"
 REMOTE_PREFIXES = ("md:", "motherduck:")
-QUERY = "select sender_group, inbox_id, uid, subject, date, text_html from inbox.emails"
+QUERY = (
+    "select sender_group, inbox_id, uidvalidity, uid, subject, date, text_html "
+    "from inbox.emails"
+)
 
 # Generic words only. A word here must never be a name, a place or a number.
 SUBJECT_WORDS = frozenset(
@@ -46,57 +44,105 @@ SUBJECT_WORDS = frozenset(
     summary update new here has been its was account promo offer
     """.split()
 )
-# Marker names, matched as plain substrings of the HTML. Only the name prints.
+# Marker names, matched in text nodes. Words match as whole words, symbols
+# anywhere. Only the name prints.
 MARKERS = ("Total", "Subtotal", "₦", "£", "NGN", "GBP", "VAT", "Tip", "Discount")
+MARKER_PATTERNS = {
+    m: re.compile(rf"(?<!\w){m}(?!\w)" if m.isalpha() else re.escape(m))
+    for m in MARKERS
+}
+HIDDEN_TAGS = frozenset("head script style title".split())
 VOID_TAGS = frozenset(
     "area base br col embed hr img input link meta source track wbr".split()
 )
 SIZE_BUCKETS = ((10_000, "<10KB"), (50_000, "10-50KB"), (100_000, "50-100KB"))
 SIZE_TOP = ">=100KB"
 NO_HTML = "no-html"
-COLUMNS = (
-    "sender_group",
-    "fingerprint",
-    "messages",
-    "first_month",
-    "last_month",
-    "size",
-    "subject_shape",
-    "markers",
-    "sample",
+UNPARSED = "unparsed"
+COLUMNS = tuple(
+    "sender_group fingerprint messages first_month last_month size "
+    "subject_shape markers sample".split()
 )
 
 
 class _Structure(HTMLParser):
-    """Collect one token per start tag: depth, tag and sorted class names."""
+    """Build a structure signature and keep the visible text for markers.
+
+    Each element becomes a short hash of its tag, sorted class names and
+    children. A run of identical sibling hashes counts once, so the number of
+    line items or an extra row of the same shape does not split a template.
+    """
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.stack: list[str] = []
-        self.tokens: list[str] = []
+        # Each frame: tag, sorted class names, child hashes.
+        self.frames: list[tuple[str, str, list[str]]] = [("#root", "", [])]
+        self.text: list[str] = []
+
+    def _add_child(self, node: str) -> None:
+        children = self.frames[-1][2]
+        if not children or children[-1] != node:
+            children.append(node)
+
+    def _close_top(self) -> None:
+        tag, classes, children = self.frames.pop()
+        self._add_child(_node(tag, classes, children))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        classes = sorted({c for k, v in attrs if k == "class" and v for c in v.split()})
-        self.tokens.append(f"{len(self.stack)}:{tag}.{'.'.join(classes)}")
-        if tag not in VOID_TAGS:
-            self.stack.append(tag)
+        classes = ".".join(
+            sorted({c for k, v in attrs if k == "class" and v for c in v.split()})
+        )
+        if tag in VOID_TAGS:
+            self._add_child(_node(tag, classes, []))
+        else:
+            self.frames.append((tag, classes, []))
 
     def handle_endtag(self, tag: str) -> None:
         # Malformed HTML: close up to the matching tag, or ignore a stray one.
-        if tag in self.stack:
-            while self.stack.pop() != tag:
-                pass
+        if tag not in (f[0] for f in self.frames[1:]):
+            return
+        while self.frames[-1][0] != tag:
+            self._close_top()
+        self._close_top()
+
+    def handle_data(self, data: str) -> None:
+        if not any(f[0] in HIDDEN_TAGS for f in self.frames):
+            self.text.append(data)
+
+    def signature(self) -> str:
+        while len(self.frames) > 1:
+            self._close_top()
+        return _node(*self.frames[0])
+
+
+def _node(tag: str, classes: str, children: list[str]) -> str:
+    raw = f"{tag}.{classes}({','.join(children)})"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def scan(html: str | None) -> tuple[str, frozenset[str]]:
+    """Return the structure fingerprint and the marker names of the HTML.
+
+    Text never enters the fingerprint. A parser error gives `UNPARSED` and no
+    markers. Its message is dropped, because it can quote the HTML.
+    """
+    if not html:
+        return NO_HTML, frozenset()
+    parser = _Structure()
+    try:
+        parser.feed(html)
+        parser.close()
+        signature = parser.signature()
+    except Exception:
+        return UNPARSED, frozenset()
+    text = " ".join(parser.text)
+    found = frozenset(m for m, p in MARKER_PATTERNS.items() if p.search(text))
+    return signature[:12], found
 
 
 def fingerprint(html: str | None) -> str:
-    """Return a short hash of the HTML structure. Text never enters the hash."""
-    if not html:
-        return NO_HTML
-    parser = _Structure()
-    parser.feed(html)
-    parser.close()
-    digest = hashlib.sha256("\n".join(parser.tokens).encode("utf-8"))
-    return digest.hexdigest()[:12]
+    """Return a short hash of the HTML structure."""
+    return scan(html)[0]
 
 
 def size_bucket(html: str | None) -> str:
@@ -133,17 +179,13 @@ def month(date_header: str | None) -> str | None:
         return None
 
 
-def markers(html: str | None) -> set[str]:
-    """Return the names of the allowlisted markers that the HTML contains."""
-    return {m for m in MARKERS if html and m in html}
-
-
 @dataclass(frozen=True)
 class Email:
     """The columns the report reads from one email row."""
 
     sender_group: str
     inbox_id: str
+    uidvalidity: int
     uid: int
     subject: str | None
     date: str | None
@@ -161,21 +203,22 @@ class Template:
     sizes: Counter[str] = field(default_factory=Counter)
     shapes: Counter[str] = field(default_factory=Counter)
     markers: set[str] = field(default_factory=set)
-    sample: tuple[str, int] | None = None
+    sample: tuple[str, int, int] | None = None
 
-    def add(self, email: Email) -> None:
+    def add(self, email: Email, found: frozenset[str]) -> None:
+        """Count one email. `found` holds its marker names."""
         self.messages += 1
-        if found := month(email.date):
-            self.months.add(found)
+        if when := month(email.date):
+            self.months.add(when)
         self.sizes[size_bucket(email.text_html)] += 1
         self.shapes[subject_shape(email.subject)] += 1
-        self.markers |= markers(email.text_html)
-        key = (email.inbox_id, email.uid)
+        self.markers |= found
+        key = (email.inbox_id, email.uidvalidity, email.uid)
         if self.sample is None or key < self.sample:
             self.sample = key
 
     def cells(self) -> tuple[str, ...]:
-        sample = f"({self.sample[0]}, {self.sample[1]})" if self.sample else "-"
+        sample = "({}, {}, {})".format(*self.sample) if self.sample else "-"
         ordered = [m for m in MARKERS if m in self.markers]
         return (
             self.sender_group,
@@ -194,8 +237,9 @@ def build_report(emails: Iterable[Email]) -> list[Template]:
     """Group emails by sender group and fingerprint. Largest groups first."""
     templates: dict[tuple[str, str], Template] = {}
     for email in emails:
-        key = (email.sender_group, fingerprint(email.text_html))
-        templates.setdefault(key, Template(*key)).add(email)
+        shape, found = scan(email.text_html)
+        key = (email.sender_group, shape)
+        templates.setdefault(key, Template(*key)).add(email, found)
     return sorted(
         templates.values(), key=lambda t: (t.sender_group, -t.messages, t.fingerprint)
     )
@@ -235,12 +279,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        templates = build_report(read_emails(args.db))
+        check_local(args.db)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    except duckdb.Error as exc:
-        # The exception type only: a DuckDB message can quote data.
+    try:
+        templates = build_report(read_emails(args.db))
+    except Exception as exc:
+        # The exception type only: a message can quote email text.
         print(f"error: {type(exc).__name__} reading {args.db}", file=sys.stderr)
         return 1
     print(format_report(templates))

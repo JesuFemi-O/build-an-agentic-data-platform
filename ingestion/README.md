@@ -40,11 +40,13 @@ uv run python -m ingestion.templates --db data/raw.duckdb
 
 The tool opens the local DuckDB file in read-only mode. It refuses an `md:` path. The report prints no email text, names, addresses or amounts. Each row shows:
 
-- a structure fingerprint: a hash of the tag sequence, depth and sorted class names,
+- a structure fingerprint: a hash of the tag tree and sorted class names. A run of identical sibling elements counts once, so the number of line items does not split a template. HTML that does not parse gets `unparsed`,
 - the message count, the first and last month, and the most common HTML size bucket,
 - the most common subject shape: allowlisted generic words, other words as `*`,
-- the allowlisted markers that the HTML contains (for example `Total`, `₦`, `£`),
-- one `(inbox_id, uid)` sample.
+- the allowlisted markers in the visible text (for example `Total`, `₦`, `£`). Words match as whole words,
+- one `(inbox_id, uidvalidity, uid)` sample.
+
+An error prints its exception type only, never its message.
 
 Only the maintainer runs the report on real data. Agents never run it against the maintainer's database.
 
