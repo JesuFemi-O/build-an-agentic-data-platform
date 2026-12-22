@@ -44,10 +44,17 @@ DATE = re.compile(
 )
 TIME_FORMATS = ("%b %d, %Y %I:%M %p", "%b %d, %Y %H:%M")
 ORIGINAL_PRICE = "product__original-price"
-# Order mail, receipts, and cancelled or refunded orders. Promos use other words.
+# Receipt subjects: "details of your ...", "... confirmation", and receipt,
+# refund or cancel words. A bare "order" also matches promos, so it is not here.
 RECEIPT_SUBJECTS = [
-    re.compile(rf"\b{word}", re.IGNORECASE)
-    for word in ("order", "receipt", "refund", "cancel")
+    re.compile(rf"\b{words}", re.IGNORECASE)
+    for words in (
+        r"details\s+of\s+your\b",
+        r"glovo\s+confirmation\b",
+        "receipt",
+        "refund",
+        "cancel",
+    )
 ]
 
 

@@ -377,15 +377,21 @@ def test_refunded_2023_order_is_skipped():
     assert _parse(REFUNDED_2023)["reason"] == SKIPPED
 
 
-RECEIPT_SUBJECTS = ["Your fake order", "Your receipt", "ORDER CONFIRMED", None, ""]
+# Fake subjects with the real shapes: "glovo confirmation", "details of your".
+RECEIPT_SUBJECTS = (
+    "Fake glovo confirmation|Details of your Glovo fake|Details of your order fake|"
+    "Your receipt|Your order was cancelled|Order refunded"
+).split("|")
+# A promo shape: the word "orders" alone must not make a receipt.
+PROMO_SUBJECTS = ["Unlimited free deliveries on supermarket orders", "Order now"]
 
 
-@pytest.mark.parametrize("subject", RECEIPT_SUBJECTS)
+@pytest.mark.parametrize("subject", [*RECEIPT_SUBJECTS, None, ""])
 def test_receipt_subjects_reach_the_parsers(subject):
     assert _parse(DELIVERED_2024, subject)["parser_version"] == "glovo-2024"
 
 
-@pytest.mark.parametrize("subject", ["Fake deal: free delivery", "Try Fake Prime"])
+@pytest.mark.parametrize("subject", PROMO_SUBJECTS)
 def test_other_subjects_are_skipped(subject):
     assert _parse(DELIVERED_2024, subject)["reason"] == SKIPPED
     assert _parse(AMOUNT_NO_TOTAL, subject)["reason"] == SKIPPED
