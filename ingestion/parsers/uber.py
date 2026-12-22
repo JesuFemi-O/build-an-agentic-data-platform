@@ -57,6 +57,11 @@ EATS_MERCHANT = re.compile(r"^Here[’']s your receipt for (.+?)\.?$")
 DATE_FORMATS = ("%d %B %Y", "%d %b %Y", "%b %d, %Y", "%B %d, %Y")
 TOTAL_LABEL = re.compile(r"^total\b", re.IGNORECASE)
 # Address affixes that mark a region, not a city ("Lagos State", "Greater London").
+# A part with one of these words, or a house number, is a street or a unit.
+STREET_WORDS = re.compile(
+    r"\b(?:road|rd|street|avenue|ave|close|crescent|way|lane|drive|flat|block)\b",
+    re.IGNORECASE,
+)
 REGION_AFFIXES = re.compile(r"^Greater\s+|\s+State$")
 # Text in one of these tags is one string. Inline tags (`span`, `b`) join up.
 BLOCKS = {"td", "th", "tr", "table", "p", "div", "li", "h1", "h2", "h3", "h4", "body"}
@@ -69,7 +74,8 @@ def _strings(html: str) -> list[str]:
 
     The text nodes of one block join as written, with their own spaces. This
     keeps a value whole when the HTML splits it, for example
-    `<span>NGN</span><span>1.00</span>`.
+    `<span>NGN</span><span>1.00</span>`. A label and its value must be in
+    separate blocks: `<td><span>Total</span><span>NGN 1</span></td>` is one string.
     """
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["style", "script", "head"]):
@@ -82,9 +88,11 @@ def _strings(html: str) -> list[str]:
             if node.name == "br":
                 _flush(run, out)
             continue
-        if type(node) is not NavigableString or not node.strip():
+        if type(node) is not NavigableString:
             continue
         parent = node.find_parent(BLOCKS)
+        if not node.strip() and not (run and parent is owner):
+            continue  # keep a space between inline tags, drop it between blocks
         if parent is not owner:
             _flush(run, out)
             owner = parent
@@ -182,6 +190,8 @@ def _city(address: str) -> str | None:
     if len(parts) < 3:
         return None
     for part in reversed(parts[1:]):
+        if part.strip()[:1].isdigit() or STREET_WORDS.search(part):
+            continue
         name = " ".join(word for word in part.split() if not _is_code(word))
         name = REGION_AFFIXES.sub("", name)
         if name and name.lower() not in COUNTRIES:

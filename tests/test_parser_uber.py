@@ -301,6 +301,15 @@ def test_values_split_across_text_nodes_join_up():
     assert (receipt.amount, receipt.currency) == (Decimal("12.34"), "CAD")
 
 
+def test_spaces_between_inline_tags_stay():
+    html = RIDE_NGN.replace(
+        "<td>15 Sept 2025</td>",
+        "<td><span>15</span> <span>Sept</span>\n<span>2025</span></td>",
+        1,
+    )
+    assert parse_ride(html).ordered_at == _at(2025, 9, 15, 10, 0, tz=LAGOS)
+
+
 def test_br_splits_one_cell_into_strings():
     html = RIDE_CAD.replace(
         "<td>Total</td></tr><tr><td>CA$12.34</td>", "<td>Total<br>CA$12.34</td>"
@@ -314,6 +323,8 @@ def test_br_splits_one_cell_into_strings():
         ("1 Test Road", None),
         ("1 Test Road, Nigeria", None),
         ("1 Test Road, Lagos", None),
+        ("Flat 2, 1 Test Road, Nigeria", None),
+        ("Block C, Test Road, Nigeria", None),
         ("1 Test Road, Test Estate, Lagos State, Nigeria", "Lagos"),
         ("1 Test Road, Testwick, Greater London, England, E1 1AA", "London"),
         ("1 Test St W, Toronto, ON A1A 1A1, CA", "Toronto"),
