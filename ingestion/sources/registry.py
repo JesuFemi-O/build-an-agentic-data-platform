@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
 from typing import Literal, get_args
 
 from dlt.extract import DltSource
@@ -10,12 +9,14 @@ from dlt.extract import DltSource
 from ingestion.sources.csv_demo import csv_demo
 from ingestion.sources.fx_rates import fx_rates
 from ingestion.sources.inbox import inbox
+from ingestion.sources.receipts import receipts
 
 Kind = Literal["core", "verified", "custom"]
 KINDS: tuple[str, ...] = get_args(Kind)
 
 # build(profile, since) returns a configured source. It never names a destination.
-BuildFn = Callable[[str | None, date | None], DltSource]
+# A spec with `reads` also gets `dataset=`, a dlt dataset on the run destination.
+BuildFn = Callable[..., DltSource]
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,8 @@ class SourceSpec:
     build: BuildFn
     profiles: bool = False
     upstream: str | None = None
+    # A dataset that this source reads on the run destination (ADR 0030).
+    reads: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -58,5 +61,11 @@ SOURCES: dict[str, SourceSpec] = {
         kind="core",
         build=fx_rates,
         upstream="dlt.sources.rest_api + dlt.sources.filesystem",
+    ),
+    "receipts": SourceSpec(
+        name="receipts",
+        kind="custom",
+        build=receipts,
+        reads="inbox",
     ),
 }
