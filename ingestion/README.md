@@ -45,7 +45,7 @@ uv run adp run fx_rates --dest raw_dev --since 2020-01-01 # start earlier, for a
 
 The `receipts` source parses every email in `raw.inbox.emails` again ([ADR 0030](../docs/decisions/ingestion/0030-receipt-schema-and-parse-path.md)). It reads the `inbox` dataset on the run destination, so run `inbox` first.
 
-- `parsed_receipts` gets one row per parsed email, keyed on `(inbox_id, message_id)`. Line items go to `parsed_receipts__line_items`.
+- `parsed_receipts` gets one row per parsed email, keyed on `(inbox_id, message_id)`. Line items go to `parsed_receipts__line_items`. That table appears only after the first receipt with line items loads.
 - `parse_failures` gets one row per email that did not parse, with a reason code.
 - Both tables are replaced on every run, so a fixed parser clears its old failures.
 

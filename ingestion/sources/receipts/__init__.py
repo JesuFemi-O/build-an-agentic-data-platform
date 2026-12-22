@@ -6,7 +6,8 @@ The factory passes `dataset`, the `inbox` dataset on the run destination
 One resource reads `inbox.emails` once. It writes each output row of
 `parse_email` to `parsed_receipts` or to `parse_failures`. Both tables use
 `replace`, so a fixed parser also clears its old failures. dlt loads
-`line_items` into `parsed_receipts__line_items`.
+`line_items` into `parsed_receipts__line_items`. That table appears only after
+the first receipt with line items loads.
 
 The source has no profiles and ignores `since`: each run parses all emails.
 """
