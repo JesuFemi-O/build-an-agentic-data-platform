@@ -109,8 +109,10 @@ def resolve_profiles(source: str, profile: str | None) -> list[str]:
     return [name]
 
 
-def build_source(spec: SourceSpec, profile: str, since: date | None) -> DltSource:
-    """Build the source for one profile.
+def build_source(
+    spec: SourceSpec, profile: str, since: date | None, **kwargs: Any
+) -> DltSource:
+    """Build the source for one profile. `kwargs` go to `spec.build`.
 
     A `@dlt.source` function is cloned so it reads `[sources.<source>.<profile>]`
     first and falls back to `[sources.<source>]`. Its schema keeps the source
@@ -122,7 +124,24 @@ def build_source(spec: SourceSpec, profile: str, since: date | None) -> DltSourc
         # clone() rejects a schema whose name differs from `name`, so the
         # schema is set after the clone. dlt reads it when the source is built.
         build.schema = dlt.Schema(spec.name)
-    return build(profile, since)
+    return build(profile, since, **kwargs)
+
+
+def read_dataset(pipeline: dlt.Pipeline, reads: str) -> dlt.Dataset:
+    """Return the `reads` dataset on the run destination (ADR 0030).
+
+    Without a database path, DuckDB opens a default file that has no data.
+    """
+    destination = pipeline.destination
+    if destination.destination_type.endswith(".duckdb"):
+        config = destination.configuration(None, accept_partial=True)
+        if not getattr(config.credentials, "database", None):
+            name = destination.destination_name
+            raise ValueError(
+                f"destination {name!r} has no database path. "
+                f"Set DESTINATION__{name.upper()}__CREDENTIALS."
+            )
+    return dlt.dataset(destination, reads)
 
 
 def _row_counts(pipeline: dlt.Pipeline | None, since: datetime) -> dict[str, int]:
@@ -210,12 +229,18 @@ def run(  # noqa: PLR0913 - each argument is one CLI option
     clock = time.monotonic()
     pipeline = info = error = None
     succeeded = False
-    mode = f"backfill since {since}" if since else "incremental"
+    if not spec.uses_since:
+        if since:
+            log.warning("[factory] %s ignores --since: it reads everything", source)
+        since, mode = None, "full"
+    else:
+        mode = f"backfill since {since}" if since else "incremental"
     log.info("[factory] %s into %s: %s", name, dest, mode)
     try:
         pipeline = _pipeline(name, dest, source, collector)
         ledger.ensure_duckdb_folder(pipeline)
-        data = build_source(spec, profile, since)
+        extra = {"dataset": read_dataset(pipeline, spec.reads)} if spec.reads else {}
+        data = build_source(spec, profile, since, **extra)
         if resources:
             data = data.with_resources(*resources)
         info = pipeline.run(data)
