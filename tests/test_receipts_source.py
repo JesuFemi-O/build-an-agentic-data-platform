@@ -1,5 +1,6 @@
 """The receipts source parses fake email rows from a tmp DuckDB (ADR 0030)."""
 
+import dataclasses
 import logging
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -11,8 +12,9 @@ from typer.testing import CliRunner
 
 from ingestion import factory, logs
 from ingestion.cli import app
-from ingestion.parsers import LineItem, ParseError, Receipt, routing
+from ingestion.parsers import LineItem, ParseError, Receipt
 from ingestion.sources import registry
+from ingestion.sources.receipts import receipts
 from ingestion.sources.receipts.tally import Tally
 
 runner = CliRunner()
@@ -68,11 +70,18 @@ def fake_inbox(profile=None, since=None, rows=None):
     return emails
 
 
+ROUTES = {"ride": [ride_parser], "food": [food_parser]}
+
+
+def _with_fake_routes(profile, since, **kwargs):
+    return receipts(profile, since, routes=ROUTES, **kwargs)
+
+
 @pytest.fixture
 def env(pipeline_env, monkeypatch):
-    """Fake parsers, and a fake inbox source that loads EMAILS."""
-    routes = {"ride": [ride_parser], "food": [food_parser]}
-    monkeypatch.setattr(routing, "ROUTES", routes)
+    """The real receipts entry, with fake parsers passed as `routes`."""
+    spec = dataclasses.replace(registry.SOURCES["receipts"], build=_with_fake_routes)
+    monkeypatch.setitem(registry.SOURCES, "receipts", spec)
     return pipeline_env
 
 
@@ -145,10 +154,30 @@ def test_the_run_logs_counts_per_reason_and_no_email_text(env, monkeypatch, capl
         assert text not in caplog.text
 
 
-def test_since_is_ignored(env, monkeypatch):
+def test_since_is_ignored_with_a_warning(env, monkeypatch, caplog):
     _load_emails(monkeypatch, EMAILS)
-    factory.run("receipts", None, "raw_dev", since=date(2030, 1, 1))
+    with caplog.at_level(logging.INFO, logger=logs.LOGGER):
+        factory.run("receipts", None, "raw_dev", since=date(2030, 1, 1))
     assert len(_failures(env)) == 4
+    assert "[factory] receipts ignores --since" in caplog.text
+    assert "receipts__default__raw_dev into raw_dev: full" in caplog.text
+    assert "backfill" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("rows", "empty", "full"),
+    [
+        (EMAILS[1:], "parsed_receipts", "parse_failures"),
+        (EMAILS[:1], "parse_failures", "parsed_receipts"),
+    ],
+)
+def test_a_first_run_creates_the_table_that_gets_no_rows(
+    env, monkeypatch, rows, empty, full
+):
+    _load_emails(monkeypatch, rows)
+    factory.run("receipts", None, "raw_dev")
+    assert _query(env, f"select count(*) from receipts.{empty}") == [(0,)]
+    assert _query(env, f"select count(*) from receipts.{full}") == [(len(rows),)]
 
 
 def test_a_missing_emails_table_fails_clearly(env):
@@ -164,7 +193,8 @@ def test_raw_dev_without_a_path_fails_clearly(env, monkeypatch):
 
 def test_registry_lists_receipts_as_custom_without_profiles(env):
     spec = registry.SOURCES["receipts"]
-    assert (spec.kind, spec.profiles, spec.reads) == ("custom", False, "inbox")
+    fields = (spec.kind, spec.profiles, spec.reads, spec.uses_since)
+    assert fields == ("custom", False, "inbox", False)
     result = runner.invoke(app, ["sources"])
     assert "receipts\tcustom\tprofiles=false" in result.output
 

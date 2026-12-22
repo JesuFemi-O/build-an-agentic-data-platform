@@ -1,8 +1,8 @@
 """The source registry (ADR 0020): one explicit dict, one SourceSpec per source."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, get_args
+from datetime import date
+from typing import Any, Literal, Protocol, get_args
 
 from dlt.extract import DltSource
 
@@ -14,9 +14,16 @@ from ingestion.sources.receipts import receipts
 Kind = Literal["core", "verified", "custom"]
 KINDS: tuple[str, ...] = get_args(Kind)
 
-# build(profile, since) returns a configured source. It never names a destination.
-# A spec with `reads` also gets `dataset=`, a dlt dataset on the run destination.
-BuildFn = Callable[..., DltSource]
+
+class BuildFn(Protocol):
+    """`build(profile, since)` returns a source. It never names a destination.
+
+    A spec with `reads` also gets `dataset=`, a dlt dataset on the run destination.
+    """
+
+    def __call__(
+        self, profile: str | None, since: date | None, /, **kwargs: Any
+    ) -> DltSource: ...
 
 
 @dataclass(frozen=True)
@@ -30,6 +37,8 @@ class SourceSpec:
     upstream: str | None = None
     # A dataset that this source reads on the run destination (ADR 0030).
     reads: str | None = None
+    # False for a source that always reads everything. The factory ignores `since`.
+    uses_since: bool = True
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -67,5 +76,6 @@ SOURCES: dict[str, SourceSpec] = {
         kind="custom",
         build=receipts,
         reads="inbox",
+        uses_since=False,
     ),
 }

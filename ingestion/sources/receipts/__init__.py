@@ -18,7 +18,7 @@ from typing import Any
 import dlt
 from dlt.extract import DltResource
 
-from ingestion.parsers import parse_email
+from ingestion.parsers import Parser, parse_email
 from ingestion.sources.receipts.tally import Tally
 
 EMAILS = "emails"
@@ -75,15 +75,21 @@ def email_rows(dataset: dlt.Dataset) -> Iterator[dict[str, Any]]:
 
 
 def _table_hints(table: str, columns: dict[str, dict[str, Any]]) -> Any:
+    """Set the hints of `table`. dlt also creates the table when it gets no rows."""
     return dlt.mark.with_hints(
-        [],
+        dlt.mark.materialize_table_schema(),
         dlt.mark.make_hints(table_name=table, primary_key=KEY, columns=columns),
         create_table_variant=True,
     )
 
 
-def parsed_receipts(dataset: dlt.Dataset) -> DltResource:
-    """Return the resource that writes `parsed_receipts` and `parse_failures`."""
+def parsed_receipts(
+    dataset: dlt.Dataset, routes: dict[str, list[Parser]] | None = None
+) -> DltResource:
+    """Return the resource that writes `parsed_receipts` and `parse_failures`.
+
+    `routes` replaces the parser routes, for tests.
+    """
 
     @dlt.resource(name=RECEIPTS, write_disposition="replace")
     def _parse() -> Iterator[Any]:
@@ -91,7 +97,7 @@ def parsed_receipts(dataset: dlt.Dataset) -> DltResource:
         yield _table_hints(FAILURES, FAILURE_COLUMNS)
         tally = Tally()
         for email in email_rows(dataset):
-            row = parse_email(email)
+            row = parse_email(email, routes)
             tally.add(row)
             table = FAILURES if "reason" in row else RECEIPTS
             yield dlt.mark.with_table_name(row, table)
@@ -105,8 +111,12 @@ def receipts(
     profile: str | None = None,
     since: date | None = None,
     dataset: Any = None,
+    routes: Any = None,
 ) -> DltResource:
-    """Parse every email in `dataset`. `profile` and `since` are not used."""
+    """Parse every email in `dataset`. `profile` and `since` are not used.
+
+    `routes` replaces the parser routes, for tests.
+    """
     if dataset is None:
         raise ValueError("receipts needs `dataset`. Run it through the factory.")
-    return parsed_receipts(dataset)
+    return parsed_receipts(dataset, routes)

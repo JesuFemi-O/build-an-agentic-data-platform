@@ -229,7 +229,12 @@ def run(  # noqa: PLR0913 - each argument is one CLI option
     clock = time.monotonic()
     pipeline = info = error = None
     succeeded = False
-    mode = f"backfill since {since}" if since else "incremental"
+    if not spec.uses_since:
+        if since:
+            log.warning("[factory] %s ignores --since: it reads everything", source)
+        since, mode = None, "full"
+    else:
+        mode = f"backfill since {since}" if since else "incremental"
     log.info("[factory] %s into %s: %s", name, dest, mode)
     try:
         pipeline = _pipeline(name, dest, source, collector)
