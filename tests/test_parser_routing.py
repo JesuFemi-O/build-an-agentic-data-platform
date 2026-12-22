@@ -44,12 +44,11 @@ def _parse(*parsers):
     return parse_email(_row(), {"uber": list(parsers)})
 
 
-def test_routes_hold_uber_and_glovo_with_no_parsers_yet():
+def test_routes_hold_uber_and_glovo():
     assert set(ROUTES) == {"uber", "glovo"}
-    assert ROUTES["uber"] == [] and ROUTES["glovo"] == []
 
 
-@pytest.mark.parametrize("group", ["uber", "glovo", "other", None])
+@pytest.mark.parametrize("group", ["other", None])
 def test_no_parser_is_a_failure(group):
     out = parse_email(_row(group))
     assert out["reason"] == NO_PARSER
