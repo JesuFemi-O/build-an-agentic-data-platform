@@ -10,7 +10,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString, Tag
 
 from ingestion.parsers.receipt import SKIPPED, ParseError, Parser, Receipt
 
@@ -55,15 +55,48 @@ DISTANCE = re.compile(r"^[\d.,]+ (?:kilometres|kilometers|km|miles|mi)\b")
 EATS_PICKUP = re.compile(r"^(\d{1,2}:\d{2}(?:\s?[AP]M)?) - Pick-up$")
 EATS_MERCHANT = re.compile(r"^Here[’']s your receipt for (.+?)\.?$")
 DATE_FORMATS = ("%d %B %Y", "%d %b %Y", "%b %d, %Y", "%B %d, %Y")
+TOTAL_LABEL = re.compile(r"^total\b", re.IGNORECASE)
+# Address affixes that mark a region, not a city ("Lagos State", "Greater London").
+REGION_AFFIXES = re.compile(r"^Greater\s+|\s+State$")
+# Text in one of these tags is one string. Inline tags (`span`, `b`) join up.
+BLOCKS = {"td", "th", "tr", "table", "p", "div", "li", "h1", "h2", "h3", "h4", "body"}
 # The payments block ends at the first string that starts with one of these.
 PAYMENTS_END = ("Want to switch", "Download", "Visit the trip page", "Trip details")
 
 
 def _strings(html: str) -> list[str]:
+    """Return the visible text in order, one string per block or `br` run.
+
+    The text nodes of one block join as written, with their own spaces. This
+    keeps a value whole when the HTML splits it, for example
+    `<span>NGN</span><span>1.00</span>`.
+    """
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["style", "script", "head"]):
         tag.decompose()
-    return list(soup.stripped_strings)
+    out: list[str] = []
+    run: list[str] = []
+    owner = None
+    for node in soup.descendants:
+        if isinstance(node, Tag):
+            if node.name == "br":
+                _flush(run, out)
+            continue
+        if type(node) is not NavigableString or not node.strip():
+            continue
+        parent = node.find_parent(BLOCKS)
+        if parent is not owner:
+            _flush(run, out)
+            owner = parent
+        run.append(str(node))
+    _flush(run, out)
+    return out
+
+
+def _flush(run: list[str], out: list[str]) -> None:
+    if run:
+        out.append(re.sub(r"\s+", " ", "".join(run)).strip())
+        run.clear()
 
 
 def _money(text: str) -> tuple[Decimal, str] | None:
@@ -78,8 +111,11 @@ def _money(text: str) -> tuple[Decimal, str] | None:
 def _clock(text: str) -> time | None:
     if not CLOCK.match(text):
         return None
-    fmt = "%I:%M %p" if text.endswith("M") else "%H:%M"
-    return datetime.strptime(re.sub(r"\s+", " ", text), fmt).time()
+    if not text.endswith("M"):
+        return datetime.strptime(text, "%H:%M").time()
+    # strptime needs a space before AM or PM: "9:05PM" -> "9:05 PM".
+    text = re.sub(r"\s*([AP]M)$", r" \1", text)
+    return datetime.strptime(text, "%I:%M %p").time()
 
 
 def _day(text: str) -> date | None:
@@ -93,10 +129,17 @@ def _day(text: str) -> date | None:
 
 
 def _total(strings: list[str]) -> tuple[Decimal, str]:
-    """Return the money string right after the first `Total` label."""
+    """Return the money string right after the first `Total` label.
+
+    An amount with a currency the parser does not know is `unknown_currency`.
+    """
     for i, text in enumerate(strings[:-1]):
-        if text == "Total" and (money := _money(strings[i + 1])):
+        if text != "Total":
+            continue
+        if money := _money(strings[i + 1]):
             return money
+        if re.search(r"\d", strings[i + 1]):
+            raise ParseError("unknown_currency")
     raise ParseError("no_total")
 
 
@@ -113,6 +156,7 @@ def _charged(strings: list[str], currency: str) -> tuple[Decimal | None, str | N
     """Return the payments sum when the payments use another currency.
 
     ADR 0014: a foreign trip charged in another currency keeps both amounts.
+    No sample shows this. A failed attempt plus a retry would count twice.
     """
     if "Payments" not in strings:
         return None, None
@@ -129,9 +173,17 @@ def _charged(strings: list[str], currency: str) -> tuple[Decimal | None, str | N
 
 
 def _city(address: str) -> str | None:
-    """Return the last address part that is not a code or a country."""
-    for part in reversed(address.split(",")):
+    """Return the last address part that is not a code or a country.
+
+    ADR 0012: never a street. The first part is the street, so a short
+    address (street only, or street and country) gives no city.
+    """
+    parts = address.split(",")
+    if len(parts) < 3:
+        return None
+    for part in reversed(parts[1:]):
         name = " ".join(word for word in part.split() if not _is_code(word))
+        name = REGION_AFFIXES.sub("", name)
         if name and name.lower() not in COUNTRIES:
             return name
     return None
@@ -220,7 +272,7 @@ def parse_other(html: str) -> Receipt | None:
     A `Total` label means a receipt in an unknown layout. Without one, the
     email is not a receipt, for example a promo.
     """
-    if "Total" in _strings(html):
+    if any(TOTAL_LABEL.match(text) for text in _strings(html)):
         raise ParseError("unknown_layout")
     raise ParseError(SKIPPED)
 

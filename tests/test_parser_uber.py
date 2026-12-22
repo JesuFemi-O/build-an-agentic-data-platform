@@ -15,6 +15,7 @@ from ingestion.parsers.uber import (
     EATS_VERSION,
     PARSERS,
     RIDE_VERSION,
+    _city,
     parse_eats,
     parse_other,
     parse_ride,
@@ -284,16 +285,58 @@ def test_unknown_currency_fails_the_total():
     )
     with pytest.raises(ParseError) as exc:
         parse_ride(html)
-    assert exc.value.reason == "no_total"
+    assert exc.value.reason == "unknown_currency"
 
 
-def test_other_uber_mail_is_skipped_or_an_unknown_layout():
+def test_twelve_hour_time_with_no_space_parses():
+    html = RIDE_GBP_TIP.replace("9:05\u202fPM", "9:05PM")
+    assert parse_ride(html).ordered_at == _at(2026, 3, 3, 21, 5, tz=LONDON)
+
+
+def test_values_split_across_text_nodes_join_up():
+    html = RIDE_CAD.replace(
+        "<td>CA$12.34</td>", "<td><span>CA$</span><span>12.34</span></td>", 1
+    ).replace("<td>Total</td>", "<td><b>To</b><b>tal</b></td>", 1)
+    receipt = parse_ride(html)
+    assert (receipt.amount, receipt.currency) == (Decimal("12.34"), "CAD")
+
+
+def test_br_splits_one_cell_into_strings():
+    html = RIDE_CAD.replace(
+        "<td>Total</td></tr><tr><td>CA$12.34</td>", "<td>Total<br>CA$12.34</td>"
+    )
+    assert parse_ride(html).amount == Decimal("12.34")
+
+
+@pytest.mark.parametrize(
+    ("address", "city"),
+    [
+        ("1 Test Road", None),
+        ("1 Test Road, Nigeria", None),
+        ("1 Test Road, Lagos", None),
+        ("1 Test Road, Test Estate, Lagos State, Nigeria", "Lagos"),
+        ("1 Test Road, Testwick, Greater London, England, E1 1AA", "London"),
+        ("1 Test St W, Toronto, ON A1A 1A1, CA", "Toronto"),
+    ],
+)
+def test_city_is_never_a_street(address, city):
+    assert _city(address) == city
+
+
+@pytest.mark.parametrize("label", ["Total", "TOTAL:", "Total charged", "total"])
+def test_any_total_label_is_an_unknown_layout(label):
+    with pytest.raises(ParseError) as exc:
+        parse_other(_html(label, "NGN\xa01.00", "Something new"))
+    assert exc.value.reason == "unknown_layout"
+
+
+def test_other_uber_mail_is_skipped():
     with pytest.raises(ParseError) as exc:
         parse_other(PROMO)
     assert exc.value.reason == SKIPPED
     with pytest.raises(ParseError) as exc:
-        parse_other(_html("Total", "NGN\xa01.00", "Something new"))
-    assert exc.value.reason == "unknown_layout"
+        parse_other(_html("Totally new rides", "Book now"))
+    assert exc.value.reason == SKIPPED
 
 
 def test_parse_other_is_last():
