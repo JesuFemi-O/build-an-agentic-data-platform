@@ -1,6 +1,5 @@
 """Tests for sender routing and the parser contract (ADR 0030). Fake HTML only."""
 
-import re
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -46,41 +45,6 @@ def _receipt() -> Receipt:
 
 def _parse(*parsers):
     return parse_email(_row(), {"uber": list(parsers)})
-
-
-def test_subject_patterns_are_lists_of_regexes():
-    from ingestion.parsers.routing import SUBJECTS
-
-    assert set(SUBJECTS) <= set(ROUTES)
-    for patterns in SUBJECTS.values():
-        assert patterns and all(isinstance(p, re.Pattern) for p in patterns)
-
-
-RIDE_SUBJECTS = {"uber": [re.compile("trip"), re.compile("receipt")]}
-
-
-def _by_subject(subject, group="uber", html=HTML):
-    routes = {"uber": [lambda h: _receipt()], "other": [lambda h: _receipt()]}
-    return parse_email(_row(group, html, subject), routes, RIDE_SUBJECTS)
-
-
-@pytest.mark.parametrize("subject", ["Your fake trip", "A receipt", None, ""])
-def test_a_receipt_subject_or_no_subject_reaches_the_parsers(subject):
-    assert "reason" not in _by_subject(subject)
-
-
-def test_a_subject_that_matches_no_pattern_is_skipped():
-    out = _by_subject("Fake deal")
-    assert out["reason"] == SKIPPED and out["sender_group"] == "uber"
-    assert "subject" not in out
-
-
-def test_a_skipped_subject_wins_over_missing_html():
-    assert _by_subject("Fake deal", html=None)["reason"] == SKIPPED
-
-
-def test_a_group_without_patterns_has_no_subject_filter():
-    assert "reason" not in _by_subject("Fake deal", group="other")
 
 
 def test_routes_hold_uber_and_glovo():

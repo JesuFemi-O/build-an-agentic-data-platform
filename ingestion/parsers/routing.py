@@ -2,10 +2,11 @@
 
 `parse_email` never drops a row: it returns a receipt row or a failure row.
 
-A group in `SUBJECTS` has a list of receipt subject patterns. Mail of that
-group whose subject matches none of them is `skipped`. Mail with no subject
-goes to the parsers, so a missing header never hides a receipt. A group that
-is not in `SUBJECTS` has no subject filter.
+A group in `SUBJECTS` has a list of receipt subject patterns. The parsers
+run first. If no parser claims the mail (`no_parser`) and its subject matches
+none of the patterns, the reason becomes `skipped`, for example for a promo.
+So a receipt that parses is never skipped by subject. A blank subject and a
+group that is not in `SUBJECTS` keep `no_parser`.
 """
 
 import logging
@@ -74,7 +75,7 @@ def _not_a_receipt(
 ) -> bool:
     """Return True if the group has subject patterns and `subject` matches none."""
     patterns = subjects.get(group or "")
-    if not patterns or not subject:
+    if not patterns or not (subject or "").strip():
         return False
     return not any(pattern.search(subject) for pattern in patterns)
 
@@ -91,14 +92,14 @@ def parse_email(
     group = row.get("sender_group")
     if group == UNMATCHED:
         return _failure(row, SKIPPED)
-    if _not_a_receipt(
-        group, row.get("subject"), SUBJECTS if subjects is None else subjects
-    ):
-        return _failure(row, SKIPPED)
     html = row.get("text_html")
     if not html:
         return _failure(row, NO_HTML)
     result = _run((ROUTES if routes is None else routes).get(group or "", []), html)
+    if result == NO_PARSER and _not_a_receipt(
+        group, row.get("subject"), SUBJECTS if subjects is None else subjects
+    ):
+        return _failure(row, SKIPPED)
     if isinstance(result, str):
         return _failure(row, result)
     return {**_key(row), **result}
