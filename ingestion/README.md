@@ -41,6 +41,22 @@ uv run adp run fx_rates --dest raw_dev                    # first run starts at 
 uv run adp run fx_rates --dest raw_dev --since 2020-01-01 # start earlier, for a new currency
 ```
 
+## Receipts
+
+The `receipts` source parses every email in `raw.inbox.emails` again ([ADR 0030](../docs/decisions/ingestion/0030-receipt-schema-and-parse-path.md)). It reads the `inbox` dataset on the run destination, so run `inbox` first.
+
+- `parsed_receipts` gets one row per parsed email, keyed on `(inbox_id, message_id)`. Line items go to `parsed_receipts__line_items`. That table appears only after the first receipt with line items loads.
+- `parse_failures` gets one row per email that did not parse, with a reason code.
+- Both tables are replaced on every run, so a fixed parser clears its old failures.
+
+The source has no profiles and ignores `--since`. With `raw_dev`, set `DESTINATION__RAW_DEV__CREDENTIALS`, or the run fails.
+
+```bash
+uv run adp run receipts --dest raw_dev   # logs "parsed N of M (P%), K failures"
+```
+
+Emails with the reason `skipped` are not receipts. They do not count toward M.
+
 ## Template report
 
 The template report groups the loaded emails by sender group and HTML template. Use it to pick emails to redact into parser fixtures ([ADR 0008](../docs/decisions/ingestion/0008-parse-receipts-in-python.md)).
