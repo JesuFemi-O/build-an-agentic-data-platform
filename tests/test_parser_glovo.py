@@ -78,12 +78,14 @@ RECEIPT_2023 = _html_2023(
 )
 
 
-def _item_2024(qty: str, names: list[str], price: str) -> str:
+def _item_2024(qty: str, names: list[str], price: str, original: str = "") -> str:
     lines = "".join(f"<tr><td>{name}</td></tr>" for name in names)
+    was = f'<tr><td class="product__original-price">{original}</td></tr>'
+    was = was if original else ""
     return (
         f"<tr><td><strong>{qty}</strong></td>"
         f'<td class="product"><table>{lines}</table></td>'
-        f"<td><table><tr><td>{price}</td></tr></table></td></tr>"
+        f"<td><table><tr><td>{price}</td></tr>{was}</table></td></tr>"
     )
 
 
@@ -94,7 +96,14 @@ def _fee_2024(label: str, price: str, note: str = "") -> str:
     )
 
 
-def _html_2024(when: str, fees: str, total: str = "₦3,500.00") -> str:
+DEFAULT_ITEMS_2024 = _item_2024("1x", ["Fake Rice"], "₦1,000.00") + _item_2024(
+    "2x", ["Fake Stew", "Big pack, Fake side"], "₦2,500.00"
+)
+
+
+def _html_2024(
+    when: str, fees: str, total: str = "₦3,500.00", items: str = DEFAULT_ITEMS_2024
+) -> str:
     return f"""<html><body><table><thead><tr><td><table><tr><td class="header">
     <table class="header__inner-container">
       <tr><td class="header__title">Hey Test, your order was delivered</td></tr>
@@ -105,8 +114,7 @@ def _html_2024(when: str, fees: str, total: str = "₦3,500.00") -> str:
       <table class="table__padded"><tr><td><strong>Products</strong></td>
         <td><span class="highlight">Bill ID: FAKE1</span></td></tr></table>
       <table class="table__padded">
-        {_item_2024("1x", ["Fake Rice"], "₦1,000.00")}
-        {_item_2024("2x", ["Fake Stew", "Big pack, Fake side"], "₦2,500.00")}
+        {items}
         <tr><td><img></td><td>No cutlery requested</td><td></td></tr>
       </table>
       <table class="table__padded">{fees}</table>
@@ -137,15 +145,24 @@ CANCELLED = """<html><body><table><tr><td class="header__title">
 <strong>Test Kitchen</strong> below</td></tr>
 <tr><td>Total refunded</td><td>₦3,500.00</td></tr></table></body></html>"""
 
+REFUNDED_2023 = """<html><body><div class="order"><h2 class="title">Order refunded</h2>
+<div class="message">Hi Test, we refunded you ₦3,500.00.</div>
+<table class="addresses table"><tr class="addresses__row">
+<td class="addresses__row__caption">Test Kitchen</td></tr></table>
+<table class="products table"><tr class="products__row">
+<td class="products__amount">x</td><td class="products__product"></td>
+<td class="products__price">₦3,500.00</td></tr></table></div></body></html>"""
+
 PROMO = "<html><body><h1>Fake deal</h1><p>Free delivery this week.</p></body></html>"
 AMOUNT_NO_TOTAL = "<html><body><p>Amount paid</p><p>₦3,500.00</p></body></html>"
 
 
-def _parse(html: str) -> dict:
+def _parse(html: str, subject: str | None = None) -> dict:
     row = {
         "inbox_id": "a",
         "message_id": "m1",
         "sender_group": "glovo",
+        "subject": subject,
         "text_html": html,
     }
     return parse_email(row)
@@ -326,3 +343,49 @@ def test_receipt_holds_no_address():
     assert receipt is not None
     flat = repr(receipt)
     assert "Fake Way" not in flat and "Other Road" not in flat
+
+
+def _discounted(*items: str) -> str:
+    fees = _fee_2024("Products", "₦3,500.00") + _fee_2024("Delivery", "No cost")
+    return _html_2024("Mar 04, 2024 | 18:05", fees, items="".join(items))
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        # Every line has a discount: the old parser found no items.
+        (
+            _item_2024("1x", ["Fake Rice -10%"], "₦1,000.00", "₦1,100.00"),
+            _item_2024("2x", ["Fake Stew Promo"], "₦2,500.00", "₦3,000.00"),
+        ),
+        # One line has a discount: the old parser dropped it and the total failed.
+        (
+            _item_2024("1x", ["Fake Rice"], "₦1,000.00"),
+            _item_2024("2x", ["Fake Stew Promo"], "₦2,500.00", "₦3,000.00"),
+        ),
+    ],
+)
+def test_discounted_lines_use_the_paid_price(items):
+    receipt = glovo.parse_delivered_2024(_discounted(*items))
+    assert receipt is not None
+    assert receipt.amount == Decimal("3500.00")
+    lines = [(i.quantity, i.total) for i in receipt.line_items]
+    assert lines == [(1, Decimal("1000.00")), (2, Decimal("2500.00"))]
+
+
+def test_refunded_2023_order_is_skipped():
+    assert _parse(REFUNDED_2023)["reason"] == SKIPPED
+
+
+RECEIPT_SUBJECTS = ["Your fake order", "Your receipt", "ORDER CONFIRMED", None, ""]
+
+
+@pytest.mark.parametrize("subject", RECEIPT_SUBJECTS)
+def test_receipt_subjects_reach_the_parsers(subject):
+    assert _parse(DELIVERED_2024, subject)["parser_version"] == "glovo-2024"
+
+
+@pytest.mark.parametrize("subject", ["Fake deal: free delivery", "Try Fake Prime"])
+def test_other_subjects_are_skipped(subject):
+    assert _parse(DELIVERED_2024, subject)["reason"] == SKIPPED
+    assert _parse(AMOUNT_NO_TOTAL, subject)["reason"] == SKIPPED

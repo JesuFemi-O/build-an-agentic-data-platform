@@ -1,9 +1,15 @@
 """Route an email row to its parsers by `sender_group` (ADR 0030).
 
 `parse_email` never drops a row: it returns a receipt row or a failure row.
+
+A group in `SUBJECTS` has a list of receipt subject patterns. Mail of that
+group whose subject matches none of them is `skipped`. Mail with no subject
+goes to the parsers, so a missing header never hides a receipt. A group that
+is not in `SUBJECTS` has no subject filter.
 """
 
 import logging
+import re
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
@@ -20,6 +26,7 @@ from ingestion.parsers.receipt import (
 )
 
 ROUTES: dict[str, list[Parser]] = {"uber": uber.PARSERS, "glovo": glovo.PARSERS}
+SUBJECTS: dict[str, list[re.Pattern[str]]] = {"glovo": glovo.RECEIPT_SUBJECTS}
 UNMATCHED = "unmatched"
 log = logging.getLogger(__name__)
 
@@ -60,15 +67,33 @@ def _run(parsers: list[Parser], html: str) -> dict[str, Any] | str:
     return NO_PARSER
 
 
+def _not_a_receipt(
+    group: str | None,
+    subject: str | None,
+    subjects: dict[str, list[re.Pattern[str]]],
+) -> bool:
+    """Return True if the group has subject patterns and `subject` matches none."""
+    patterns = subjects.get(group or "")
+    if not patterns or not subject:
+        return False
+    return not any(pattern.search(subject) for pattern in patterns)
+
+
 def parse_email(
-    row: dict[str, Any], routes: dict[str, list[Parser]] | None = None
+    row: dict[str, Any],
+    routes: dict[str, list[Parser]] | None = None,
+    subjects: dict[str, list[re.Pattern[str]]] | None = None,
 ) -> dict[str, Any]:
     """Return a receipt row, or a failure row with a reason code.
 
-    `routes` replaces `ROUTES`, for tests.
+    `routes` replaces `ROUTES` and `subjects` replaces `SUBJECTS`, for tests.
     """
     group = row.get("sender_group")
     if group == UNMATCHED:
+        return _failure(row, SKIPPED)
+    if _not_a_receipt(
+        group, row.get("subject"), SUBJECTS if subjects is None else subjects
+    ):
         return _failure(row, SKIPPED)
     html = row.get("text_html")
     if not html:
