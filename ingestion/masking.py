@@ -24,7 +24,6 @@ KEEP_DIVISOR = 20
 MIN_EMAILS = 3
 # A kept word this long or longer is masked if it is inside a deny word.
 MIN_FRAGMENT = 2
-LAYOUT_ATTRS = frozenset({"class", "style", "width", "height", "align", "colspan"})
 # Soft hyphen and zero-width characters can split a name into kept pieces.
 INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
 
@@ -79,14 +78,28 @@ def words(text: str) -> set[str]:
     return found
 
 
+def fold(text: str) -> str:
+    """Return a key without accents, compatibility forms or case.
+
+    `José` and `Jose`, `ß` and `ss`, `İ` and `I`, and full-width letters give
+    the same key, so a deny word matches however the email spells it.
+    """
+    decomposed = unicodedata.normalize("NFKD", normalise(text))
+    bare = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+    return unicodedata.normalize("NFKC", bare).casefold()
+
+
 def deny_words(values: Iterable[str]) -> frozenset[str]:
-    """Split each `--deny` value into normalised lowercase words."""
-    return frozenset(w.lower() for v in values for w in WORD.findall(normalise(v)))
+    """Split each `--deny` value into folded words."""
+    return frozenset(
+        key for v in values for w in WORD.findall(normalise(v)) if (key := fold(w))
+    )
 
 
 def denied(word: str, deny: frozenset[str]) -> bool:
-    """Say if a lowercase word is, holds or is a piece of a deny word."""
-    return any(d in word or (len(word) >= MIN_FRAGMENT and word in d) for d in deny)
+    """Say if a word is, holds or is a piece of a deny word, on folded keys."""
+    key = fold(word)
+    return any(d in key or (len(key) >= MIN_FRAGMENT and key in d) for d in deny)
 
 
 def class_tokens(value: str) -> set[str]:
@@ -133,7 +146,7 @@ def _frequent(counts: Counter[str], total: int) -> set[str]:
 def _safe_class(token: str, deny: frozenset[str]) -> bool:
     if ALWAYS.search(token):
         return False
-    return not any(denied(w.lower(), deny) for w in WORD.findall(token))
+    return not any(denied(w, deny) for w in WORD.findall(token))
 
 
 def build_vocabulary(htmls: Iterable[str | None], deny: frozenset[str]) -> Vocabulary:
@@ -179,13 +192,12 @@ class Masker:
         )
 
     def attr(self, name: str, value: str) -> str:
-        """Mask an attribute value. Layout attributes keep their layout."""
+        """Mask an attribute value. `class` keeps its frequent class names."""
         if name == "class":
             return self._class(value)
         if name == "style":
             value = STYLE_SECRET.sub(_shape_style, normalise(value))
-        if name in LAYOUT_ATTRS:
-            return ALWAYS.sub(lambda m: shape(m.group()), normalise(value))
+        # Every other value, `style` included, gets the word rule.
         return self.text(value)
 
     def html(self, html: str) -> str:

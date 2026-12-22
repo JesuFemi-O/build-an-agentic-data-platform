@@ -92,15 +92,15 @@ The tool keeps a word only if all these are true:
 
 - the word has letters only,
 - it is in at least 5% of the emails of that sender group in `raw.inbox.emails`, and in at least 3 of them,
-- it is not a `--deny` word, does not hold one, and is not a piece of one. Case does not matter.
+- it is not a `--deny` word, does not hold one, and is not a piece of one. The tool compares without case, accents or compatibility forms, so `Jose` matches `José`, `Strasse` matches `Straße` and `Ilkay` matches `İlkay`.
 
 The tool removes soft hyphens and zero-width characters and normalises text to NFC first, so a split name still matches `--deny`.
 
 Every other word keeps its shape only. Letters become `x` or `X` and digits become `9`, so `₦12,345.50` becomes `₦99,999.99`. Email addresses, phone numbers, URLs and runs of 5 or more digits are always masked, also inside attributes.
 
 - A tag or attribute name that is not on the HTML, SVG and Outlook allowlist in `ingestion/html_names.py` is removed. The tag text stays, masked.
-- Every attribute value is masked, except `class`, `style`, `width`, `height`, `align` and `colspan`.
-- In `style`, the contents of `url(...)` and of quoted strings are masked.
+- Every attribute value gets the word rule, `style` and `width` included. Frequent CSS words stay, and digits become `9`.
+- In `style`, the contents of `url(...)` and of quoted strings are always masked.
 - In `class`, a class name stays only if it is in 5% of the group's emails and holds no `--deny` word.
 
 A word that is in many emails stays, even if it is personal. Pass `--deny` for your own name and for your home and work street names.

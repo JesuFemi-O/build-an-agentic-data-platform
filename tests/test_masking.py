@@ -54,7 +54,8 @@ def test_unknown_tag_and_attribute_names_are_removed(html):
 
 
 def test_known_names_stay_and_unknown_tags_keep_masked_children():
-    out = mask('<table><tr><td align="left"><zebul>Thanks</zebul></td></tr></table>')
+    html = '<table><tr><td align="left"><zebul>Thanks</zebul></td></tr></table>'
+    out = mask(html, '<td align="left">')
     assert out == '<table><tr><td align="left">Thanks</td></tr></table>'
 
 
@@ -86,7 +87,7 @@ def test_split_deny_word_is_masked(split):
 
 
 def test_deny_words_are_normalised():
-    assert masking.deny_words(["Jose\u0301", "Ze\u00adbu"]) == {"josé", "zebu"}
+    assert masking.deny_words(["Jose\u0301", "Ze\u00adbu"]) == {"jose", "zebu"}
 
 
 def test_fragment_of_a_deny_word_is_not_kept():
@@ -113,9 +114,64 @@ def test_style_urls_and_strings_are_shaped(style):
     assert "background:url(" in out or "font-family:" in out
 
 
-def test_style_layout_stays():
-    out = mask('<p style="color:#333;width:600px;font-family:Arial">x</p>')
-    assert 'style="color:#333;width:600px;font-family:Arial"' in out
+def test_style_keeps_template_words_and_shapes_digits():
+    style = "color:#333;width:600px;font-family:Arial"
+    out = mask(f'<p style="{style}">x</p>', f'<p style="{style}">x</p>')
+    assert 'style="color:#999;width:999xx;font-family:Arial"' in out
+
+
+LAYOUT_LEAKS = [
+    'style="--who:Zebulonia Quarrington"',
+    'style="font-family:Zebulonia,Arial"',
+    'style="font-family:\'Zebulonia"',
+    'style="background:url(/u/zeb(x)/Quarrington/map.png)"',
+    'style="background:u\\72l(/u/Zebulonia.png)"',
+    'width="Zebulonia"',
+    'align="Quarrington"',
+    'height="Zeb Quarr 100"',
+    'colspan="Zebulonia"',
+]
+
+
+@pytest.mark.parametrize("attr", LAYOUT_LEAKS)
+def test_layout_attributes_get_the_word_rule(attr):
+    # The value is in every email, so only --deny can mask its words.
+    html = f"<td {attr}>x</td>"
+    deny = masking.deny_words(["Zebulonia Quarrington Zeb Quarr"])
+    htmls = [f"<html><body>{TEMPLATE}{html}</body></html>"] * 40
+    out = masking.Masker(masking.build_vocabulary(htmls, deny)).html(html)
+    assert "zeb" not in out.lower()
+    assert "quarr" not in out.lower()
+
+
+FOLDED = [
+    ("Jose", "José"),
+    ("José", "Jose"),
+    ("Strasse", "Hauptstraße"),
+    ("Hauptstraße", "HAUPTSTRASSE"),
+    ("İlkay", "Ilkay"),
+    ("Ilkay", "İlkay"),
+    ("Zebulonia", "\uff3aebulonia"),
+    ("\uff3aebulonia", "Zebulonia"),
+]
+
+
+@pytest.mark.parametrize(("word", "name"), FOLDED)
+def test_deny_matches_on_a_folded_key(word, name):
+    # The name is in every email, so only --deny can mask it.
+    extra = f"<p>Hi {name}, your order</p>"
+    htmls = [f"<html><body>{TEMPLATE}{extra}</body></html>"] * 40
+    vocab = masking.build_vocabulary(htmls, masking.deny_words([word]))
+    out = masking.Masker(vocab).html(extra)
+    assert name not in out
+    assert "your order" in out
+
+
+def test_frequent_class_with_a_folded_deny_word_is_masked():
+    extra = '<p class="user-jos\u00e9">x</p>'
+    htmls = [f"<html><body>{TEMPLATE}{extra}</body></html>"] * 40
+    vocab = masking.build_vocabulary(htmls, masking.deny_words(["Jose"]))
+    assert "user-jos\u00e9" not in vocab.classes
 
 
 def test_class_keeps_only_template_names():

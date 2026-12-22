@@ -133,10 +133,10 @@ def test_template_words_and_layout_stay(tmp_path, dirs):
     for kept in ("Thanks for your order", "Total", "Paid with card ending"):
         assert kept in text
     # bs4 writes attributes in sorted order. A rare class name is masked.
-    assert '<table align="center" class="xxxxx" width="600">' in text
+    assert '<table align="xxxxxx" class="xxxxx" width="999">' in text
     assert '<p class="note"' in text
-    assert 'colspan="2"' in text
-    assert 'style="color:#333;width:600px"' in text
+    assert 'colspan="9"' in text
+    assert 'style="color:#999;width:999xx"' in text
     assert text.startswith("<!DOCTYPE ")
 
 
