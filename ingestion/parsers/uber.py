@@ -56,6 +56,8 @@ EATS_PICKUP = re.compile(r"^(\d{1,2}:\d{2}(?:\s?[AP]M)?) - Pick-up$")
 EATS_MERCHANT = re.compile(r"^Here[’']s your receipt for (.+?)\.?$")
 DATE_FORMATS = ("%d %B %Y", "%d %b %Y", "%b %d, %Y", "%B %d, %Y")
 TOTAL_LABEL = re.compile(r"^total\b", re.IGNORECASE)
+# The first fare line of a trip receipt. Later layouts say "Base fare".
+FARE_LABELS = {"trip fare", "base fare"}
 # Address affixes that mark a region, not a city ("Lagos State", "Greater London").
 # A part with one of these words, or a house number, is a street or a unit.
 STREET_WORDS = re.compile(
@@ -258,9 +260,11 @@ def _receipt(
 
 
 def parse_ride(html: str) -> Receipt | None:
-    """Parse a trip receipt, including the tip and failed-payment versions."""
+    """Parse a trip receipt: the tip, failed-payment and base-fare versions."""
     strings = _strings(html)
-    if "Trip fare" not in strings or not any(DISTANCE.match(s) for s in strings):
+    if not any(s.lower() in FARE_LABELS for s in strings):
+        return None
+    if not any(DISTANCE.match(s) for s in strings):
         return None
     return _receipt(strings, "ride", _ride_pickup(strings), None, RIDE_VERSION)
 

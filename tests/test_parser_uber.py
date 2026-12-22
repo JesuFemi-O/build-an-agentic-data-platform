@@ -124,6 +124,30 @@ RIDE_FAILED_PAYMENT = RIDE_CAD.replace(
     "<tr><td>08:00</td></tr>", "<tr><td>21:00</td></tr><tr><td>Failed payment</td></tr>"
 )
 
+# Trip receipt that lists a "Base Fare" and its parts, with no "Trip fare" line.
+RIDE_BASE_FARE = _html(
+    "Jan 5, 2026",
+    "7:15 PM",
+    "Thanks for riding, Test Rider",
+    "Total",
+    "NGN\xa04,321.00",
+    "Estimated fare: NGN\xa05,000.00",
+    "Base Fare",
+    "NGN\xa03,000.00",
+    "Distance",
+    "NGN\xa0800.00",
+    "Booking Fee",
+    "NGN\xa0521.00",
+    "Payments",
+    "Cash",
+    "NGN\xa04,321.00",
+    "Trip details",
+    "12.00 kilometers, 1 hours 5 minutes",
+    "7:20 PM",
+    "1 Test Road, Test Estate, 100001, Lagos, Nigeria",
+    *FOOTER,
+)
+
 # UK trip in GBP after a tip, with 12-hour times.
 RIDE_GBP_TIP = _html(
     "Mar 3, 2026",
@@ -205,8 +229,12 @@ def _at(*parts: int, tz: ZoneInfo) -> datetime:
             ("12.34", "CAD", _at(2026, 10, 10, 21, 0, tz=TORONTO), "Toronto"),
         ),
         (RIDE_GBP_TIP, ("12.34", "GBP", _at(2026, 3, 3, 21, 5, tz=LONDON), "London")),
+        (
+            RIDE_BASE_FARE,
+            ("4321.00", "NGN", _at(2026, 1, 5, 19, 15, tz=LAGOS), "Lagos"),
+        ),
     ],
-    ids=["ngn-2025", "ngn", "cad", "failed-payment", "gbp-tip"],
+    ids=["ngn-2025", "ngn", "cad", "failed-payment", "gbp-tip", "base-fare"],
 )
 def test_ride_templates_parse(html, expected):
     amount, currency, ordered_at, city = expected
@@ -358,11 +386,12 @@ def test_parse_other_is_last():
     ("html", "out"),
     [
         (RIDE_CAD, {"service": "ride", "currency": "CAD"}),
+        (RIDE_BASE_FARE.replace("Fare", "fare"), {"service": "ride"}),
         (EATS_CAD, {"service": "eats", "merchant": "Test Kitchen"}),
         (PROMO, {"reason": SKIPPED}),
         (_html("Total", "CA$1.00"), {"reason": "unknown_layout"}),
     ],
-    ids=["ride", "eats", "promo", "unknown"],
+    ids=["ride", "base-fare-lower", "eats", "promo", "unknown"],
 )
 def test_router_runs_the_uber_parsers(html, out):
     row = parse_email(_row(html))
