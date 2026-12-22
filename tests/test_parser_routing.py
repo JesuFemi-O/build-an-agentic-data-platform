@@ -19,11 +19,14 @@ from ingestion.parsers import (
 HTML = "<html><body><p>fake</p></body></html>"
 
 
-def _row(group: str | None = "uber", html: str | None = HTML) -> dict:
+def _row(
+    group: str | None = "uber", html: str | None = HTML, subject: str | None = None
+) -> dict:
     return {
         "inbox_id": "a",
         "message_id": "m1",
         "sender_group": group,
+        "subject": subject,
         "text_html": html,
     }
 

@@ -21,20 +21,22 @@ runner = CliRunner()
 GOOD = "<p>fake-template-good</p>"
 OTHER = "<p>fake-template-other</p>"
 BROKEN = "<p>fake-template-broken</p>"
-KEYS = ("inbox_id", "message_id", "sender_group", "text_html")
+KEYS = ("inbox_id", "message_id", "sender_group", "subject", "text_html")
 EMAILS = [
     dict(zip(KEYS, values, strict=True))
     for values in (
-        ("a", "<m1@fake>", "ride", GOOD),
-        ("a", "<m2@fake>", "ride", OTHER),
-        ("b", "<m1@fake>", "food", BROKEN),
-        ("b", "<m3@fake>", "ride", None),
-        ("b", "<m4@fake>", "unmatched", GOOD),
+        ("a", "<m1@fake>", "ride", "Your trip", GOOD),
+        ("a", "<m2@fake>", "ride", "Your trip", OTHER),
+        ("b", "<m1@fake>", "food", "Your order", BROKEN),
+        ("b", "<m3@fake>", "ride", "Your trip", None),
+        ("b", "<m4@fake>", "unmatched", "Your trip", GOOD),
+        # The real glovo subject patterns skip a promo subject.
+        ("b", "<m5@fake>", "glovo", "Fake deal", GOOD),
     )
 ]
 SUMMARY = (
     "[receipts] parsed 1 of 4 (25.0%), 3 failures "
-    "(no_html=1, no_parser=1, no_total=1, skipped=1)"
+    "(no_html=1, no_parser=1, no_total=1, skipped=2)"
 )
 
 
@@ -132,6 +134,7 @@ def test_run_writes_receipts_and_failures(env, monkeypatch):
         ("b", "<m1@fake>", "food", "no_total"),
         ("b", "<m3@fake>", "ride", "no_html"),
         ("b", "<m4@fake>", "unmatched", "skipped"),
+        ("b", "<m5@fake>", "glovo", "skipped"),
     ]
 
 
@@ -150,7 +153,7 @@ def test_the_run_logs_counts_per_reason_and_no_email_text(env, monkeypatch, capl
     with caplog.at_level(logging.INFO, logger=logs.LOGGER):
         factory.run("receipts", None, "raw_dev")
     assert SUMMARY in caplog.text
-    for text in ("fake-template", "<m1@fake>"):
+    for text in ("fake-template", "<m1@fake>", "Fake deal"):
         assert text not in caplog.text
 
 
@@ -158,7 +161,7 @@ def test_since_is_ignored_with_a_warning(env, monkeypatch, caplog):
     _load_emails(monkeypatch, EMAILS)
     with caplog.at_level(logging.INFO, logger=logs.LOGGER):
         factory.run("receipts", None, "raw_dev", since=date(2030, 1, 1))
-    assert len(_failures(env)) == 4
+    assert len(_failures(env)) == 5
     assert "[factory] receipts ignores --since" in caplog.text
     assert "receipts__default__raw_dev into raw_dev: full" in caplog.text
     assert "backfill" not in caplog.text

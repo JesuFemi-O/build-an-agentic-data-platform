@@ -10,11 +10,18 @@ Fees are not part of a `Receipt`. A parser reads them only to check that the
 line items plus the fees equal the total, so a misread row is a failure, not
 a wrong amount.
 
+A discounted line shows the paid line total and then the original price in a
+`product__original-price` cell. The parsers read the paid line total only.
+
+`RECEIPT_SUBJECTS` lists the subject patterns of receipt mail. The router
+skips glovo mail whose subject matches none of them, for example a promo.
+
 Only ₦ amounts parse, because the currency also sets the time zone of the
 local times in the email. Another currency raises `currency` until someone
 adds it to `CURRENCIES`.
 """
 
+import copy
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -36,6 +43,19 @@ DATE = re.compile(
     r"([A-Z][a-z]{2} \d{1,2}, \d{4})[,|\s]+(\d{1,2}:\d{2}(?:\s?[AP]M)?)"
 )
 TIME_FORMATS = ("%b %d, %Y %I:%M %p", "%b %d, %Y %H:%M")
+ORIGINAL_PRICE = "product__original-price"
+# Receipt subjects: "details of your ...", "... confirmation", and receipt,
+# refund or cancel words. A bare "order" also matches promos, so it is not here.
+RECEIPT_SUBJECTS = [
+    re.compile(rf"\b{words}", re.IGNORECASE)
+    for words in (
+        r"details\s+of\s+your\b",
+        r"glovo\s+confirmation\b",
+        "receipt",
+        "refund",
+        "cancel",
+    )
+]
 
 
 def _text(node: Tag) -> str:
@@ -75,13 +95,21 @@ def _amount_row(row: Tag) -> tuple[str, Decimal, str | None] | None:
     return _first_string(cells[0]), money[0], money[1]
 
 
+def _paid_price(cell: Tag) -> str:
+    """Return the text of a price cell without the original (struck) price."""
+    cell = copy.copy(cell)  # a deep copy: the soup stays whole
+    for node in cell.select(f".{ORIGINAL_PRICE}"):
+        node.decompose()
+    return _text(cell)
+
+
 def _item_row(row: Tag) -> LineItem | None:
     """Read a (quantity, name, line total) row. Modifier lines are not names."""
     cells = _cells(row)
     if len(cells) != 3:
         return None
     quantity = QUANTITY.fullmatch(_text(cells[0]))
-    money = _money(_text(cells[2]))
+    money = _money(_paid_price(cells[2]))
     if quantity is None or money is None:
         return None
     return LineItem(_first_string(cells[1]), int(quantity.group(1)), money[0])
@@ -204,10 +232,11 @@ def _header(soup: BeautifulSoup) -> str:
 def parse_cancelled(html: str) -> Receipt | None:
     """A cancelled or refunded order is not a receipt.
 
-    Only the header title counts: the subtitle holds the merchant name.
+    Only the title counts (`td.header__title` in 2024, `h2.title` in 2023).
+    The subtitle and the address block hold the merchant name.
     """
     soup = BeautifulSoup(html, "html.parser")
-    title = soup.select_one("td.header__title")
+    title = soup.select_one("td.header__title") or soup.select_one("div.order h2.title")
     words = _text(title).lower() if title else ""
     if "cancelled" in words or "refund" in words:
         raise ParseError(SKIPPED)
