@@ -9,6 +9,10 @@ find rows by that shape and by labels, never by personal text.
 Fees are not part of a `Receipt`. A parser reads them only to check that the
 line items plus the fees equal the total, so a misread row is a failure, not
 a wrong amount.
+
+Only ₦ amounts parse, because the currency also sets the time zone of the
+local times in the email. Another currency raises `currency` until someone
+adds it to `CURRENCIES`.
 """
 
 import re
@@ -106,11 +110,15 @@ def _ordered_at(soup: BeautifulSoup, zone: ZoneInfo) -> datetime:
 
 
 def _city(address: str | None) -> str | None:
-    """Return the city of "street, area, city, country", without a postcode."""
+    """Return the city of "street, ..., city, country", without a postcode.
+
+    An address with fewer than 3 parts may have no country, so the part
+    before the last one can be a street. Return None for it.
+    """
     if not address:
         return None
     parts = [part.strip() for part in address.split(",") if part.strip()]
-    if len(parts) < 2:
+    if len(parts) < 3:
         return None
     return re.sub(r"\d+", "", parts[-2]).strip() or None
 
@@ -194,10 +202,13 @@ def _header(soup: BeautifulSoup) -> str:
 
 
 def parse_cancelled(html: str) -> Receipt | None:
-    """A cancelled or refunded order is not a receipt."""
+    """A cancelled or refunded order is not a receipt.
+
+    Only the header title counts: the subtitle holds the merchant name.
+    """
     soup = BeautifulSoup(html, "html.parser")
     title = soup.select_one("td.header__title")
-    words = f"{_text(title) if title else ''} {_header(soup)}".lower()
+    words = _text(title).lower() if title else ""
     if "cancelled" in words or "refund" in words:
         raise ParseError(SKIPPED)
     return None
@@ -216,12 +227,15 @@ def parse_delivered_2024(html: str) -> Receipt | None:
 
 
 def skip_non_receipt(html: str) -> Receipt | None:
-    """Glovo mail with no "Total" (a promo, for example) is not a receipt.
+    """Glovo mail with no "Total" and no amount (a promo, for example) is skipped.
 
-    Mail with a "Total" that no parser claims stays a `no_parser` failure.
+    Mail with a "Total" or a currency amount that no parser claims stays a
+    `no_parser` failure, so a new receipt layout counts against the target.
     """
     text = _text(BeautifulSoup(html, "html.parser"))
-    if re.search(r"\btotal\b", text, re.IGNORECASE) is None:
+    has_total = re.search(r"\btotal\b", text, re.IGNORECASE) is not None
+    has_amount = any(symbol in text for symbol in CURRENCIES)
+    if not has_total and not has_amount:
         raise ParseError(SKIPPED)
     return None
 

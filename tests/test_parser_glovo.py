@@ -137,9 +137,8 @@ CANCELLED = """<html><body><table><tr><td class="header__title">
 <strong>Test Kitchen</strong> below</td></tr>
 <tr><td>Total refunded</td><td>₦3,500.00</td></tr></table></body></html>"""
 
-PROMO = (
-    "<html><body><h1>Fake deal</h1><p>Get ₦500 off your next order.</p></body></html>"
-)
+PROMO = "<html><body><h1>Fake deal</h1><p>Free delivery this week.</p></body></html>"
+AMOUNT_NO_TOTAL = "<html><body><p>Amount paid</p><p>₦3,500.00</p></body></html>"
 
 
 def _parse(html: str) -> dict:
@@ -247,8 +246,35 @@ def test_cancelled_order_is_skipped():
     assert _parse(CANCELLED)["reason"] == SKIPPED
 
 
-def test_mail_with_no_total_is_skipped():
+def test_mail_with_no_total_and_no_amount_is_skipped():
     assert _parse(PROMO)["reason"] == SKIPPED
+
+
+def test_amount_without_a_total_is_no_parser():
+    assert _parse(AMOUNT_NO_TOTAL)["reason"] == "no_parser"
+
+
+def test_merchant_name_does_not_make_a_receipt_cancelled():
+    html = DELIVERED_2024.replace("Test Kitchen", "Refund Bistro")
+    assert glovo.parse_cancelled(html) is None
+    receipt = glovo.parse_delivered_2024(html)
+    assert receipt is not None and receipt.merchant == "Refund Bistro"
+
+
+@pytest.mark.parametrize(
+    ("address", "city"),
+    [
+        ("1 Fake Road, Fakeville 100001, Testcity, Testland", "Testcity"),
+        ("1 Fake Road, Testcity, Testland", "Testcity"),
+        ("12 Fake Way, Fakeville", None),
+        ("12 Fake Way", None),
+        ("", None),
+    ],
+)
+def test_city_needs_three_address_parts(address, city):
+    html = DELIVERED_2024.replace(STORE_2024, address)
+    receipt = glovo.parse_delivered_2024(html)
+    assert receipt is not None and receipt.city == city
 
 
 def test_unknown_layout_with_a_total_is_no_parser():
