@@ -90,6 +90,41 @@ It writes one `<inbox>_<uidvalidity>_<uid>.html` per sample (the `text_html` col
 
 Only the maintainer runs it on real data. Agents never run it against the maintainer's database.
 
+## Mask samples
+
+The mask tool reads every `.html` file in `data/redact/` and writes a masked copy to `data/masked/`. Git ignores both folders. Agents read only the masked files. The rules are in `ingestion/masking.py`.
+
+```bash
+uv run python -m ingestion.mask_samples --db data/raw.duckdb --deny Firstname Lastname
+```
+
+A masked file is a draft, not a fixture. Fixtures stay hand-redacted and human-approved ([ADR 0005](../docs/decisions/platform/0005-defer-synthetic-dataset.md)). Before you commit a masked file as a fixture:
+
+1. Read the whole file.
+2. Hand-redact any personal data that the tool kept.
+3. Commit it only when you approve it.
+
+The tool keeps a word only if all these are true:
+
+- the word has letters only,
+- it is in at least 5% of the emails of that sender group in `raw.inbox.emails`, and in at least 3 of them,
+- it is not a `--deny` word, does not hold one, and is not a piece of one. The tool compares without case, accents or compatibility forms, so `Jose` matches `José`, `Strasse` matches `Straße` and `Ilkay` matches `İlkay`.
+
+The tool removes soft hyphens and zero-width characters and normalises text to NFC first, so a split name still matches `--deny`.
+
+Every other word keeps its shape only. Letters become `x` or `X` and digits become `9`, so `₦12,345.50` becomes `₦99,999.99`. Email addresses, phone numbers, URLs and runs of 5 or more digits are always masked, also inside attributes.
+
+- A tag or attribute name that is not on the HTML, SVG and Outlook allowlist in `ingestion/html_names.py` is removed. The tag text stays, masked.
+- Every attribute value gets the word rule, `style` and `width` included. Frequent CSS words stay, and digits become `9`.
+- In `style`, the contents of `url(...)` and of quoted strings are always masked.
+- In `class`, a class name stays only if it is in 5% of the group's emails and holds no `--deny` word.
+
+A word that is in many emails stays, even if it is personal. Pass `--deny` for your own name and for your home and work street names.
+
+The tool opens the DuckDB file in read-only mode and refuses an `md:` path. It refuses to overwrite a file unless you pass `--force`, and it never writes through a symlink. It prints file paths and counts, never email content. A file whose name is not an exported sample in the database is skipped, and the tool exits with a non-zero code.
+
+Only the maintainer runs it on real data. Agents never run it against the maintainer's database.
+
 ## Where to start
 
 Read section 4 of [the plan](../docs/00-plan.md#4-ingestion-getting-the-emails-out). Then read the `dlt-pipelines` skill in `.claude/skills/dlt-pipelines/`.
