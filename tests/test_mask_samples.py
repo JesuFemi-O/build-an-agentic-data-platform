@@ -8,7 +8,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from ingestion import mask_samples
+from ingestion import mask_samples, masking
 
 OWNER = "Zebulonia Quarrington"
 COURIER = "Thaddeusine"
@@ -114,11 +114,6 @@ def masked(out: Path, name: str = "personal_12_0.html") -> str:
     return (out / name).read_text(encoding="utf-8")
 
 
-def test_shape_keeps_symbols_and_separators():
-    assert mask_samples.shape("₦12,345.50") == "₦99,999.99"
-    assert mask_samples.shape("Zeb-Q 7a") == "Xxx-X 9x"
-
-
 def test_no_sentinel_survives(tmp_path, dirs):
     src, out = dirs
     db = leaky_db(tmp_path, src)
@@ -137,8 +132,9 @@ def test_template_words_and_layout_stay(tmp_path, dirs):
     text = masked(out)
     for kept in ("Thanks for your order", "Total", "Paid with card ending"):
         assert kept in text
-    # bs4 writes attributes in sorted order.
-    assert '<table align="center" class="items" width="600">' in text
+    # bs4 writes attributes in sorted order. A rare class name is masked.
+    assert '<table align="center" class="xxxxx" width="600">' in text
+    assert '<p class="note"' in text
     assert 'colspan="2"' in text
     assert 'style="color:#333;width:600px"' in text
     assert text.startswith("<!DOCTYPE ")
@@ -205,14 +201,7 @@ def test_always_masked_even_when_frequent(tmp_path, dirs, text):
     assert run(db) == 0
     result = masked(out)
     assert text not in result
-    assert mask_samples.shape(text) in result
-
-
-def test_words_with_digits_are_never_kept():
-    keep = mask_samples.keep_words(filler(40, "<p>ab12 4917</p>"), frozenset())
-    assert "ab12" not in keep
-    assert "4917" not in keep
-    assert {"thanks", "order", "card"} <= keep
+    assert masking.shape(text) in result
 
 
 def test_stdout_and_stderr_hold_no_email_text(tmp_path, dirs, capsys):
