@@ -1,9 +1,16 @@
 """Route an email row to its parsers by `sender_group` (ADR 0030).
 
 `parse_email` never drops a row: it returns a receipt row or a failure row.
+
+A group in `SUBJECTS` has a list of receipt subject patterns. The parsers
+run first. If no parser claims the mail (`no_parser`) and its subject matches
+none of the patterns, the reason becomes `skipped`, for example for a promo.
+So a receipt that parses is never skipped by subject. A blank subject and a
+group that is not in `SUBJECTS` keep `no_parser`.
 """
 
 import logging
+import re
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
@@ -20,6 +27,7 @@ from ingestion.parsers.receipt import (
 )
 
 ROUTES: dict[str, list[Parser]] = {"uber": uber.PARSERS, "glovo": glovo.PARSERS}
+SUBJECTS: dict[str, list[re.Pattern[str]]] = {"glovo": glovo.RECEIPT_SUBJECTS}
 UNMATCHED = "unmatched"
 log = logging.getLogger(__name__)
 
@@ -60,12 +68,26 @@ def _run(parsers: list[Parser], html: str) -> dict[str, Any] | str:
     return NO_PARSER
 
 
+def _not_a_receipt(
+    group: str | None,
+    subject: str | None,
+    subjects: dict[str, list[re.Pattern[str]]],
+) -> bool:
+    """Return True if the group has subject patterns and `subject` matches none."""
+    patterns = subjects.get(group or "")
+    if not patterns or not (subject or "").strip():
+        return False
+    return not any(pattern.search(subject) for pattern in patterns)
+
+
 def parse_email(
-    row: dict[str, Any], routes: dict[str, list[Parser]] | None = None
+    row: dict[str, Any],
+    routes: dict[str, list[Parser]] | None = None,
+    subjects: dict[str, list[re.Pattern[str]]] | None = None,
 ) -> dict[str, Any]:
     """Return a receipt row, or a failure row with a reason code.
 
-    `routes` replaces `ROUTES`, for tests.
+    `routes` replaces `ROUTES` and `subjects` replaces `SUBJECTS`, for tests.
     """
     group = row.get("sender_group")
     if group == UNMATCHED:
@@ -74,6 +96,10 @@ def parse_email(
     if not html:
         return _failure(row, NO_HTML)
     result = _run((ROUTES if routes is None else routes).get(group or "", []), html)
+    if result == NO_PARSER and _not_a_receipt(
+        group, row.get("subject"), SUBJECTS if subjects is None else subjects
+    ):
+        return _failure(row, SKIPPED)
     if isinstance(result, str):
         return _failure(row, result)
     return {**_key(row), **result}

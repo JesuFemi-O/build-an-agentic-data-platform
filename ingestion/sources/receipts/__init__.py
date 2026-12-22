@@ -23,7 +23,7 @@ from ingestion.parsers import Parser, parse_email
 from ingestion.sources.receipts.tally import Tally
 
 EMAILS = "emails"
-READ_COLUMNS = ("inbox_id", "message_id", "sender_group", "text_html")
+READ_COLUMNS = ("inbox_id", "message_id", "sender_group", "subject", "text_html")
 RECEIPTS = "parsed_receipts"
 FAILURES = "parse_failures"
 KEY = ("inbox_id", "message_id")
