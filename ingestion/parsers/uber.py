@@ -1,8 +1,8 @@
 """Parsers for Uber receipt emails (ADR 0030).
 
 The parsers read the visible text in order and key on labels ("Total",
-"Trip fare", "Payments") and on text shapes (money, dates, times). They never
-key on personal text. `parse_other` must stay last in `PARSERS`.
+"Trip fare" or "Base fare", "Payments") and on text shapes (money, dates,
+times). They never key on personal text. `parse_other` must stay last in `PARSERS`.
 """
 
 import re
@@ -56,7 +56,7 @@ EATS_PICKUP = re.compile(r"^(\d{1,2}:\d{2}(?:\s?[AP]M)?) - Pick-up$")
 EATS_MERCHANT = re.compile(r"^Here[’']s your receipt for (.+?)\.?$")
 DATE_FORMATS = ("%d %B %Y", "%d %b %Y", "%b %d, %Y", "%B %d, %Y")
 TOTAL_LABEL = re.compile(r"^total\b", re.IGNORECASE)
-# The first fare line of a trip receipt. Later layouts say "Base fare".
+# The first fare line of a trip receipt. Some layouts say "Base fare".
 FARE_LABELS = {"trip fare", "base fare"}
 # Address affixes that mark a region, not a city ("Lagos State", "Greater London").
 # A part with one of these words, or a house number, is a street or a unit.
