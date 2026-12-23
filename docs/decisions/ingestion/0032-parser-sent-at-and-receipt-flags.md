@@ -13,7 +13,7 @@ plan_ref: D2
 
 ## Context
 
-[ADR 0030](0030-receipt-schema-and-parse-path.md) defines a parser as `html -> Receipt`. Some glovo receipts have no order date in the HTML, so they failed with `no_date`. The email `Date` header has a usable time. Issue #94 and PR 95 added it.
+[ADR 0030](0030-receipt-schema-and-parse-path.md) runs parsers on the email HTML only. Some glovo receipts have no order date in the HTML, so they failed with `no_date`. The email `Date` header has a usable time. Issue #94 and PR 95 added it.
 
 Also, a glovo 2024 receipt can have a "Products" subtotal that disagrees with its line items. The parser keeps the receipt, but dbt must know which receipts these are (issue #93).
 
@@ -33,7 +33,7 @@ The code is on `main` in `ingestion/parsers/receipt.py`, `ingestion/parsers/rout
 
 - More glovo receipts parse, with no change to the Uber parsers.
 - dbt can flag `email_header` dates and `False` matches. Staging models must carry both columns.
-- A header time is the send time, not the order time. It can be some minutes late.
+- A header time is the send time, not the order time. Nobody measured the gap.
 - Signature inspection is implicit. A parser that renames the keyword silently loses `sent_at`. Tests must cover each parser that uses it.
 - No cost on the free tiers. The `date` column is already in `raw`.
 
