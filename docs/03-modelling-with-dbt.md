@@ -125,7 +125,6 @@ NGN,Africa/Lagos
 GBP,Europe/London
 CAD,America/Toronto
 MXN,America/Mexico_City
-USD,America/New_York
 ```
 
 `stg_receipts__parsed_receipts` uses it to rebuild `ordered_at_local`, `order_date` and `order_hour_local`. Here is the idea with a fake time:
@@ -153,13 +152,15 @@ This has a limit. A country can have several time zones, and we pick one per cur
 
 To **dedupe** is to keep one row per real order. The receipts have no order number, so `int_orders__deduplicated` infers it. It has two rules.
 
-**Glovo, 2023.** Some orders sent a confirmation and a receipt. The model drops a confirmation only when a receipt has the same inbox, merchant, amount and currency, and a time within 3 hours. A confirmation with no receipt stays, because it is the only record of that order.
+**Glovo, 2023.** Some orders sent a confirmation and a receipt. The model drops a confirmation only when a receipt has the same inbox, merchant, amount and currency, and a time within 3 hours. The match is one to one, so one receipt absorbs only the nearest confirmation. A missing merchant never matches. A confirmation with no receipt stays, because it is the only record of that order.
+
+A second confirmation can stay next to the same receipt. It can be a real second order, so a warning test asks a human to check it.
 
 **Uber.** Emails with the same inbox, service and exact order time are one order. A tip or a payment notice can send another email. We keep the latest by send time, because it shows the final amount.
 
 Neither rule joins orders across the two inboxes. `duplicate_count` records how many emails each order absorbed, so you can see what was merged.
 
-On the author's data, Glovo dedupe drops 41 confirmations. The Uber rule merges 11 trips and removes 31 extra emails. 399 orders remain. These counts come from the author's inbox, so your own counts will differ.
+On the author's data, Glovo dedupe drops 40 confirmations. The Uber rule merges 11 trips and removes 31 extra emails. 400 orders remain. These counts come from the author's inbox, so your own counts will differ.
 
 The order's key is `order_id`, a **surrogate key**: a hash that we make from `inbox_id` and `message_id`. It stays the same when you rebuild on the same raw data. It can change when a new email arrives for the same Uber order, or when a change in staging changes the send time.
 
@@ -254,7 +255,13 @@ Late night is 22:00 to 04:00 local time. Some receipts took their date from the 
 
 dbt has two kinds of test.
 
-A **data test** runs a query against built models and fails when it finds bad rows. Every model key has `unique` and `not_null`, because the grain is a promise. Other data tests check allowed values and links from facts to dimensions. Two custom ones live in `transform/tests/`: no order counts twice, and at least 95% of receipt emails parse.
+A **data test** runs a query against built models and fails when it finds bad rows. Every model key has `unique` and `not_null`, because the grain is a promise. Other data tests check allowed values and links from facts to dimensions. Three custom ones live in `transform/tests/`:
+
+- No Uber order counts twice.
+- At least 95% of receipt emails parse.
+- A warning lists Glovo confirmations that stay next to a matching receipt.
+
+A failing test stops the build. A **warning** reports rows and lets the build go on, so a human can check them.
 
 A **unit test** gives a model small, made-up input rows and checks the output. It pins a rule, such as "keep the latest Uber email". It needs no real data.
 
@@ -312,6 +319,6 @@ make dbt-build
 
 1. Run `make dbt-check`. Then open `transform/models/intermediate/_intermediate__unit_tests.yml`. Change the expected `duplicate_count` in one test, run it again and read the failure. Undo your change.
 2. Run `make dbt-build` on your own data. Count the orders in `marts.fct_orders` where `duplicate_count > 0`, grouped by `service`. Keep the result on your laptop.
-3. Copy the `c1` row in the Glovo unit test. Name the copy `c5` and set its time to `13:59`. That is 2 hours 59 minutes after `r1`.
-   - Set the expected `duplicate_count` of `r1` to 2. Run `make dbt-check`.
-   - Change the time to `14:01`. Predict the new expected rows, edit them and run it again.
+3. In the first Glovo unit test, change the time of `c1` to `08:01`. That is 2 hours 59 minutes before `r1`.
+   - Run `make dbt-check`. The test still passes.
+   - Change the time to `07:59`. Predict the new expected rows, edit them and run it again.
