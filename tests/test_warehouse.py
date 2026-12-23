@@ -15,7 +15,7 @@ from ingestion import warehouse
 runner = CliRunner()
 WRITE = "md_fake_pipeline_token"
 READ = "md_fake_read_scaling_token"
-SHARE_URL = "md:_share/analytics/fake-share-id"
+SHARE_URL = "md:_share/marts/fake-share-id"
 MD_ONLY = (
     "install motherduck",
     "load motherduck",
@@ -23,7 +23,6 @@ MD_ONLY = (
     "attach 'md:'",
     "create database",
     "create share",
-    "alter share",
     "grant ",
 )
 
@@ -60,7 +59,7 @@ class FakeMotherDuck:
     def _attach_share(self):
         if not self.can_attach:
             raise duckdb.PermissionException("read scaling tokens cannot attach")
-        self.add_database("analytics", {"marts": self.marts})
+        self.add_database("marts", {"main": self.marts})
         return Rows([])
 
     def add_database(self, name, schemas):
@@ -98,20 +97,25 @@ def test_sql_files_run_databases_then_share_then_grants():
 
 def test_every_create_is_idempotent():
     creates = [s for s in all_statements() if s.lower().startswith("create")]
-    assert len(creates) == 3
+    assert len(creates) == 4
     assert all("if not exists" in s.lower() for s in creates)
     assert not any("or replace" in s.lower() for s in all_statements())
 
 
-def test_share_is_restricted_to_marts_and_granted_to_the_reader():
+def test_databases_are_raw_analytics_and_marts():
+    statements = warehouse.split_statements(
+        warehouse.sql_files("databases")[0].read_text()
+    )
+    names = [s.split()[-1] for s in statements]
+    assert names == ["raw", "analytics", "marts"]
+
+
+def test_share_is_the_whole_marts_database_restricted_to_the_reader():
     share = next(s for s in all_statements() if "create share" in s)
-    for option in [
-        "access restricted",
-        "update automatic",
-        "include_pattern 'marts.*'",
-    ]:
+    assert "create share if not exists marts_share from marts (" in share
+    for option in ["access restricted", "update automatic"]:
         assert option in share
-    assert "alter share marts_share set include_pattern 'marts.*'" in all_statements()
+    assert "include_pattern" not in " ".join(all_statements())
     grant = "grant read on share marts_share to user svc_reader"
     assert all_statements()[-1] == grant
 
@@ -133,7 +137,8 @@ def test_apply_connects_with_the_write_token_and_runs_every_statement(fake):
     assert fake.log[2] == f"set motherduck_token = '{WRITE}'"
     assert fake.log[3] == "attach 'md:'"
     assert fake.log[4:] == all_statements()
-    assert "02_marts_share.sql: 2 statement(s)" in result.output
+    assert "01_databases.sql: 3 statement(s)" in result.output
+    assert "02_marts_share.sql: 1 statement(s)" in result.output
     assert WRITE not in result.output
 
 
@@ -170,7 +175,7 @@ def test_check_drops_the_write_token_from_the_environment(fake):
 
 
 def test_check_reuses_an_attached_share(fake):
-    fake.add_database("analytics", {"marts": ["fct_orders"]})
+    fake.add_database("marts", {"main": ["fct_orders"]})
     fake.can_attach = False
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 0, result.output
@@ -190,18 +195,26 @@ def test_check_fails_when_the_share_cannot_attach(fake):
     assert "read/write token of svc_reader" in result.output
 
 
-def test_check_fails_when_raw_is_visible(fake):
-    fake.add_database("raw", {"inbox": ["emails"]})
+@pytest.mark.parametrize("database", ["raw", "analytics"])
+def test_check_fails_when_a_private_database_is_visible(fake, database):
+    fake.add_database(database, {"main": ["anything"]})
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 1
-    assert "`raw` database" in result.output
+    assert f"can see the databases ['{database}']" in result.output
 
 
-def test_check_fails_when_the_share_exposes_other_schemas(fake):
-    fake.add_database("analytics", {"marts": ["fct_orders"], "staging": ["stg_x"]})
+def test_check_fails_when_the_share_holds_another_schema(fake):
+    fake.add_database("marts", {"main": ["fct_orders"], "staging": ["stg_x"]})
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 1
-    assert "['staging']" in result.output
+    assert "['staging.stg_x']" in result.output
+
+
+def test_check_fails_when_the_share_holds_a_non_marts_table(fake):
+    fake.marts = ("fct_orders", "stg_inbox__emails")
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 1
+    assert "['main.stg_inbox__emails']" in result.output
 
 
 def test_check_fails_when_the_share_is_empty(fake):

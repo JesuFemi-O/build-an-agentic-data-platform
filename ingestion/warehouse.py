@@ -1,4 +1,4 @@
-"""Apply the warehouse SQL as svc_pipeline and check it as svc_reader (ADR 0011).
+"""Apply the warehouse SQL as svc_pipeline and check it as svc_reader (ADR 0011, 0034).
 
 From the repo root, in a shell that holds the prod tokens:
 
@@ -20,10 +20,14 @@ SQL_DIR = Path(__file__).resolve().parent.parent / "warehouse"
 WRITE_TOKEN = "MOTHERDUCK_TOKEN"
 READ_TOKEN = "MOTHERDUCK_READ_SCALING_TOKEN"
 SHARE = "marts_share"
-# The reader attaches the share under the name of its source database, so a
-# view that names `analytics.marts.<table>` still resolves.
-SHARE_ALIAS = "analytics"
-MARTS = "marts"
+# The reader attaches the share under the name of its source database, so
+# `marts.fct_orders` reads the same for the reader as for dbt.
+SHARE_ALIAS = "marts"
+# dbt writes every marts model to the `main` schema of `marts`.
+MARTS_SCHEMA = "main"
+MARTS_PREFIXES = ("fct_", "dim_", "mart_")
+# The reader must never see these databases.
+PRIVATE_DATABASES = ("raw", "analytics")
 
 app = typer.Typer(help="Apply and check the MotherDuck access SQL.")
 
@@ -106,7 +110,7 @@ def _databases(con: Any) -> set[str]:
 
 
 def attach_share(con: Any) -> None:
-    """Attach the share as `analytics` if the reader has not attached it yet.
+    """Attach the share as `marts` if the reader has not attached it yet.
 
     A read scaling token cannot attach. The first attach needs a read/write
     token of the reader, once (see warehouse/README.md).
@@ -136,15 +140,20 @@ def visible_tables(con: Any, database: str) -> list[tuple[str, str]]:
 
 
 def check_boundary(con: Any) -> list[str]:
-    """Return the marts tables. Fail if the reader sees `raw` or a non-marts schema."""
-    if "raw" in _databases(con):
-        raise CheckFailed("the reader can see the `raw` database")
+    """Return the marts tables. Fail if the reader sees more than the marts."""
+    seen = sorted(set(PRIVATE_DATABASES) & _databases(con))
+    if seen:
+        raise CheckFailed(f"the reader can see the databases {seen}")
     tables = visible_tables(con, SHARE_ALIAS)
-    leaked = sorted({schema for schema, _ in tables if schema != MARTS})
+    leaked = sorted(
+        f"{schema}.{table}"
+        for schema, table in tables
+        if schema != MARTS_SCHEMA or not table.startswith(MARTS_PREFIXES)
+    )
     if leaked:
-        raise CheckFailed(f"the share exposes non-marts schemas: {leaked}")
+        raise CheckFailed(f"the share holds tables that are not marts: {leaked}")
     if not tables:
-        raise CheckFailed(f"the share exposes no tables in {MARTS}")
+        raise CheckFailed(f"the share holds no tables in {SHARE_ALIAS}")
     return [table for _, table in tables]
 
 
@@ -152,7 +161,7 @@ def count_rows(con: Any, tables: list[str]) -> list[tuple[str, int]]:
     """Return (table, row count) for each marts table in the share."""
     counts = []
     for table in tables:
-        name = f'{SHARE_ALIAS}.{MARTS}."{table}"'
+        name = f'{SHARE_ALIAS}.{MARTS_SCHEMA}."{table}"'
         (count,) = con.execute(f"select count(*) from {name}").fetchone()
         counts.append((table, count))
     return counts
@@ -190,8 +199,9 @@ def check() -> None:
         typer.echo(f"check failed: {error}", err=True)
         raise typer.Exit(1) from None
     for table, count in counts:
-        typer.echo(f"{MARTS}.{table}: {count} rows")
-    typer.echo(f"ok: the reader sees {len(counts)} marts table(s) and no `raw`")
+        typer.echo(f"{SHARE_ALIAS}.{table}: {count} rows")
+    hidden = " or ".join(f"`{d}`" for d in PRIVATE_DATABASES)
+    typer.echo(f"ok: the reader sees {len(counts)} marts table(s) and no {hidden}")
 
 
 if __name__ == "__main__":
