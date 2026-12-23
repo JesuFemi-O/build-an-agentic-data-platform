@@ -34,7 +34,7 @@ A **layer** is a group of models with one job. When a number looks wrong, you ch
 
 | Layer | Built as | Its job |
 | --- | --- | --- |
-| Staging (`stg_`) | view | Rename, type and clean one raw table. |
+| Staging (`stg_`) | view | Rename, type and clean the raw tables of one source. |
 | Intermediate (`int_`) | view | Combine rows: remove duplicates, convert money. |
 | Marts (`fct_`, `dim_`, `mart_`) | table | Answer business questions. |
 
@@ -109,6 +109,8 @@ inner join receipts
 
 Each line now has the stable key `(inbox_id, message_id, line_number)`. After staging, no model uses a `_dlt_` column.
 
+Most staging models read one raw table. This join is an exception, because it must happen before the `_dlt_` columns go. `stg_fx_rates__rates` is the other one: it reads two tables of one source to apply one rule.
+
 ## 4. The hard parts
 
 ### Local time
@@ -129,6 +131,8 @@ USD,America/New_York
 `stg_receipts__parsed_receipts` uses it to rebuild `ordered_at_local`, `order_date` and `order_hour_local`. Here is the idea with a fake time:
 
 ```sql
+set TimeZone = 'UTC';
+
 select t as ordered_at_utc, timezone('Africa/Lagos', t) as ordered_at_local,
   cast(timezone('Africa/Lagos', t) as date) as order_date
 from (select timestamptz '2024-03-01 23:30:00+00' as t)
@@ -149,21 +153,21 @@ This has a limit. A country can have several time zones, and we pick one per cur
 
 To **dedupe** is to keep one row per real order. The receipts have no order number, so `int_orders__deduplicated` infers it. It has two rules.
 
-**Glovo, 2023.** Some orders sent a confirmation and a receipt. A confirmation is dropped only when a receipt has the same inbox, merchant, amount and currency, and a time within 3 hours. A confirmation with no receipt stays, because it is the only record of that order.
+**Glovo, 2023.** Some orders sent a confirmation and a receipt. The model drops a confirmation only when a receipt has the same inbox, merchant, amount and currency, and a time within 3 hours. A confirmation with no receipt stays, because it is the only record of that order.
 
-**Uber.** Emails with the same inbox, service and exact trip time are one trip. A tip or a payment notice can send another email. We keep the latest by send time, because it shows the final amount.
+**Uber.** Emails with the same inbox, service and exact order time are one order. A tip or a payment notice can send another email. We keep the latest by send time, because it shows the final amount.
 
 Neither rule joins orders across the two inboxes. `duplicate_count` records how many emails each order absorbed, so you can see what was merged.
 
-On the author's data, Glovo dedupe drops 41 confirmations. The Uber rule merges 11 trips and removes 31 extra emails. 399 orders remain.
+On the author's data, Glovo dedupe drops 41 confirmations. The Uber rule merges 11 trips and removes 31 extra emails. 399 orders remain. These counts come from the author's inbox, so your own counts will differ.
 
-The order's key is `order_id`, a **surrogate key**: a hash that we make from `inbox_id` and `message_id`. It stays the same after a rebuild.
+The order's key is `order_id`, a **surrogate key**: a hash that we make from `inbox_id` and `message_id`. It stays the same when you rebuild on the same raw data. It can change when a new email arrives for the same Uber order, or when a change in staging changes the send time.
 
 This is the model's **grain**, the meaning of one row: one row per order.
 
 ### Money: convert once
 
-We report in NGN ([ADR 0014](decisions/modelling/0014-ngn-reporting-currency.md)). An **FX rate** is the price of one unit of a currency in another. The rates come from the `fx_rates` source ([ADR 0031](decisions/modelling/0031-fx-rate-source.md)). `stg_fx_rates__rates` joins the API rates with rates a person adds by hand, and the hand row wins.
+We report in NGN ([ADR 0014](decisions/modelling/0014-ngn-reporting-currency.md)). An **FX rate** is the price of one unit of a currency in another. The rates come from the `fx_rates` source ([ADR 0031](decisions/modelling/0031-fx-rate-source.md)). `stg_fx_rates__rates` combines the API rates with rates a person adds by hand, and the hand row wins.
 
 `int_orders__converted` does the conversion, and nothing else does. It applies these rules:
 
@@ -234,7 +238,17 @@ A total is only useful if you know what it leaves out. `fct_email_parses` has on
 | `rank` | the position, for lists |
 | `detail` | a name, a month or a note |
 
-The metrics are total spend, orders by service, top 5 merchants by order count, top city, longest run of days with an order, late-night orders and busiest month. Late night is 22:00 to 04:00 local time. Some receipts took their date from the email header ([ADR 0032](decisions/ingestion/0032-parser-sent-at-and-receipt-flags.md)). That is the send time, so these orders stay out of the late-night count.
+The metrics are:
+
+- total spend
+- orders by service
+- top 5 merchants by order count
+- top city
+- longest run of days with an order
+- late-night orders
+- busiest month
+
+Late night is 22:00 to 04:00 local time. Some receipts took their date from the email header ([ADR 0032](decisions/ingestion/0032-parser-sent-at-and-receipt-flags.md)). That is the send time, so these orders stay out of the late-night count.
 
 ## 6. Tests
 
@@ -250,19 +264,17 @@ CI (the checks that run on every pull request) has no mailbox. So `tests/fixture
 make dbt-check
 ```
 
-The end of the output:
+Two lines near the end show that it passed. The `...` marks text that we cut:
 
 ```text
-Finished running 1 seed, 7 table models, 99 data tests, 10 unit tests, 10 view models in 0 hours 0 minutes and 1.77 seconds (1.77s).
-
 Completed successfully
-
-Done. PASS=127 WARN=0 ERROR=0 SKIP=0 NO-OP=0 TOTAL=127
+... ERROR=0 ...
 ```
 
-`make check` runs it too. The data tests pass on empty tables, so they prove that the SQL builds. The unit tests prove the rules. To test your real data, run `make dbt-build`. It reads `data/raw.duckdb`, so load receipts and FX rates first:
+`make check` runs it too. The data tests pass on empty tables, so they prove that the SQL builds. The unit tests prove the rules. To test your real data, run `make dbt-build`. It reads `data/raw.duckdb`, so load the inbox, receipts and FX rates first. [The M1 note](01-pipeline-framework.md) sets up the inbox:
 
 ```bash
+uv run adp run inbox --dest raw_dev
 uv run adp run receipts --dest raw_dev
 uv run adp run fx_rates --dest raw_dev
 make dbt-build
@@ -272,7 +284,7 @@ make dbt-build
 
 **Why three layers?** Each one answers one question: what a field means, how rows combine, and what the business asks.
 
-**Why dedupe in intermediate, not staging?** [ADR 0010](decisions/warehouse/0010-raw-and-analytics-databases.md) keeps staging close to one raw table. Dedupe compares rows, so it is business logic.
+**Why dedupe in intermediate, not staging?** [ADR 0010](decisions/warehouse/0010-raw-and-analytics-databases.md) keeps staging close to the raw tables. Dedupe compares rows, so it is business logic.
 
 **Why not drop every Glovo confirmation?** Some have no receipt. Dropping them loses real orders.
 
@@ -300,4 +312,6 @@ make dbt-build
 
 1. Run `make dbt-check`. Then open `transform/models/intermediate/_intermediate__unit_tests.yml`. Change the expected `duplicate_count` in one test, run it again and read the failure. Undo your change.
 2. Run `make dbt-build` on your own data. Count the orders in `marts.fct_orders` where `duplicate_count > 0`, grouped by `service`. Keep the result on your laptop.
-3. Add a fake confirmation row, 4 hours from its receipt, to the Glovo unit test, and add it to the expected rows. Predict its `duplicate_count`, then run `make dbt-check`.
+3. Copy the `c1` row in the Glovo unit test. Name the copy `c5` and set its time to `13:59`. That is 2 hours 59 minutes after `r1`.
+   - Set the expected `duplicate_count` of `r1` to 2. Run `make dbt-check`.
+   - Change the time to `14:01`. Predict the new expected rows, edit them and run it again.
