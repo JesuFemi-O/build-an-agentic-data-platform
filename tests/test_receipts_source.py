@@ -60,7 +60,10 @@ def ride_parser(html: str, sent_at: datetime | None = None) -> Receipt | None:
     if html != GOOD or sent_at is None:
         return None
     return dataclasses.replace(
-        _receipt(), ordered_at=sent_at, ordered_at_source=EMAIL_HEADER
+        _receipt(),
+        ordered_at=sent_at,
+        ordered_at_source=EMAIL_HEADER,
+        line_items_match=False,
     )
 
 
@@ -125,7 +128,8 @@ def test_run_writes_receipts_and_failures(env, monkeypatch):
     receipts = _query(
         env,
         "select inbox_id, message_id, service, ordered_at, amount, currency, "
-        "merchant, city, parser_version, charged_amount, ordered_at_source "
+        "merchant, city, parser_version, charged_amount, ordered_at_source, "
+        "line_items_match "
         "from receipts.parsed_receipts",
     )
     assert len(receipts) == 1
@@ -140,6 +144,7 @@ def test_run_writes_receipts_and_failures(env, monkeypatch):
         "ride-v1",
         None,
         EMAIL_HEADER,
+        False,
     )
     items = _query(
         env, "select name, quantity, total from receipts.parsed_receipts__line_items"

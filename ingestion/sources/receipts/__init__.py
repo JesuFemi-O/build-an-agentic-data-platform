@@ -61,6 +61,7 @@ RECEIPT_COLUMNS = _columns(
     charged_amount="decimal",
     charged_currency="text",
     ordered_at_source="text",
+    line_items_match="bool",
 )
 FAILURE_COLUMNS = _columns(
     inbox_id="text",

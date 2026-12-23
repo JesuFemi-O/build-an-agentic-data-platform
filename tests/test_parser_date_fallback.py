@@ -14,19 +14,22 @@ from ingestion.parsers import ParseError, Receipt, glovo, parse_email
 from ingestion.parsers.receipt import BODY, EMAIL_HEADER
 
 LAGOS = ZoneInfo("Africa/Lagos")
-HEADER = "Sat, 02 Mar 2024 16:19:59 +0000"
-SENT_AT = datetime(2024, 3, 2, 16, 19, 59, tzinfo=UTC)
+HEADER = "Sat, 02 Mar 2024 12:00:00 +0000"
+SENT_AT = datetime(2024, 3, 2, 12, 0, tzinfo=UTC)
 
 
-def _html(delivery: str = "") -> str:
-    """A fake 2024 receipt. An empty `delivery` gives no date in the HTML."""
+def _html(delivery: str = "", line: str = "₦1,000.00") -> str:
+    """A fake 2024 receipt. An empty `delivery` gives no date in the HTML.
+
+    The Products subtotal is ₦1,000.00, so another `line` disagrees with it.
+    """
     when = f"<tr><td>Delivery time: {delivery}</td></tr>" if delivery else ""
     return f"""<html><body><table>
     <tr><td class="header__title">Hey Test, your order was delivered</td></tr>
     <tr><td class="header__subtitle">
       Find below the receipt from <strong>Test Kitchen</strong></td></tr>
     <tr><td><strong>1x</strong></td><td class="product">Fake Rice</td>
-      <td>₦1,000.00</td></tr>
+      <td>{line}</td></tr>
     <tr><td>Products</td><td>₦1,000.00</td></tr>
     <tr><td>Services</td><td>₦200.00</td></tr>
     <tr><td>Total</td><td>₦1,200.00</td></tr>
@@ -60,7 +63,7 @@ def _receipt(source: str = BODY) -> Receipt:
 
 def test_no_date_in_html_uses_sent_at_in_local_time():
     receipt = glovo.parse_delivered_2024(_html(), sent_at=SENT_AT)
-    assert receipt.ordered_at == datetime(2024, 3, 2, 17, 19, 59, tzinfo=LAGOS)
+    assert receipt.ordered_at == datetime(2024, 3, 2, 13, 0, tzinfo=LAGOS)
     assert receipt.ordered_at.utcoffset() == timedelta(hours=1)
     assert receipt.ordered_at_source == EMAIL_HEADER
     assert receipt.amount == Decimal("1200.00")
@@ -101,11 +104,12 @@ def test_a_missing_or_bad_date_header_keeps_no_date(date):
     [
         (HEADER, SENT_AT),
         (
-            "Sat, 02 Mar 2024 17:19:59 +0100",
-            datetime(2024, 3, 2, 17, 19, 59, tzinfo=timezone(timedelta(hours=1))),
+            "Sat, 02 Mar 2024 13:00:00 +0100",
+            datetime(2024, 3, 2, 13, 0, tzinfo=timezone(timedelta(hours=1))),
         ),
-        ("Sat, 02 Mar 2024 16:19:59 -0000", SENT_AT),  # no local zone: UTC
+        ("Sat, 02 Mar 2024 12:00:00 -0000", SENT_AT),  # no local zone: UTC
         ("not a date", None),
+        ("Mon, 1 Jan 99999999999999999999 10:00:00 +0000", None),  # OverflowError
         (None, None),
     ],
 )
@@ -129,3 +133,15 @@ def test_a_parser_without_sent_at_gets_the_html_only():
 def test_receipt_rejects_an_unknown_source():
     with pytest.raises(ValueError):
         _receipt("guess")
+
+
+def test_line_items_match_when_lines_plus_fees_equal_the_total():
+    receipt = glovo.parse_delivered_2024(_html("Mar 04, 2024 | 18:05"))
+    assert receipt.line_items_match is True
+
+
+def test_line_items_do_not_match_when_only_the_subtotal_agrees():
+    receipt = glovo.parse_delivered_2024(_html("Mar 04, 2024 | 18:05", "₦1,300.00"))
+    assert receipt.amount == Decimal("1200.00")
+    assert receipt.line_items[0].total == Decimal("1300.00")
+    assert receipt.line_items_match is False

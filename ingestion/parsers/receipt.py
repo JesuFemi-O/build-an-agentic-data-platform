@@ -50,7 +50,9 @@ class LineItem:
 class Receipt:
     """One parsed receipt. `ordered_at` has a time zone.
 
-    `ordered_at_source` is `BODY` or `EMAIL_HEADER`.
+    `ordered_at_source` is `BODY` or `EMAIL_HEADER`. `line_items_match` is
+    True when the line totals plus the fees equal `amount`, False when they do
+    not, and None when the parser does not check it.
     """
 
     service: str
@@ -64,6 +66,7 @@ class Receipt:
     charged_currency: str | None = None
     line_items: list[LineItem] = field(default_factory=list)
     ordered_at_source: str = BODY
+    line_items_match: bool | None = None
 
     def __post_init__(self) -> None:
         if self.ordered_at.tzinfo is None:
@@ -72,4 +75,6 @@ class Receipt:
             raise ValueError("ordered_at_source must be body or email_header")
 
 
+# A parser may also accept an optional `sent_at` keyword. Routing passes it by
+# name only to a parser that has the parameter, so the type stays `[str]`.
 Parser = Callable[[str], Receipt | None]

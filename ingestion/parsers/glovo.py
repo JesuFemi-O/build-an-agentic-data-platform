@@ -9,6 +9,7 @@ When the 2024 layout has a "Products" subtotal, the check is subtotal plus fees,
 and the line items are kept as shown even if they disagree (issue #93 flags
 those in dbt). Otherwise the check is line totals plus fees, so a misread row
 is a failure, not a wrong amount. The 2023 "Supplied" row is not used.
+`line_items_match` is False when only the subtotal check passes.
 
 Some receipts have no order date in the HTML. A receipt parser then uses
 `sent_at`, the time of the email `Date` header, in the local time zone. It
@@ -120,14 +121,16 @@ def _check_total(
     subtotal: Decimal | None,
     fees: list[AmountRow],
     total: Decimal,
-) -> None:
-    """Fees plus the Products subtotal, or the line totals if there is none."""
+) -> bool:
+    """Fees plus the Products subtotal, or the line totals if there is none.
+
+    Return True if the line totals plus the fees equal the total.
+    """
     goods = sum((item.total for item in items), Decimal(0))
-    charged = (goods if subtotal is None else subtotal) + sum(
-        (fee[1] for fee in fees), Decimal(0)
-    )
-    if charged != total:
+    fee_sum = sum((fee[1] for fee in fees), Decimal(0))
+    if (goods if subtotal is None else subtotal) + fee_sum != total:
         raise ParseError("total_mismatch")
+    return goods + fee_sum == total
 
 
 def _build(
@@ -148,7 +151,7 @@ def _build(
     before_total = rows[: rows.index(totals[0])]
     fees = [row for row in before_total if row[0].lower() not in SUBTOTALS]
     subtotals = [row[1] for row in before_total if row[0].lower() == "products"]
-    _check_total(items, subtotals[0] if subtotals else None, fees, total)
+    match = _check_total(items, subtotals[0] if subtotals else None, fees, total)
     ordered_at, source = _ordered_at(soup, zone, sent_at)
     return Receipt(
         service="glovo",
@@ -160,6 +163,7 @@ def _build(
         parser_version=version,
         line_items=items,
         ordered_at_source=source,
+        line_items_match=match,
     )
 
 

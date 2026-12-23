@@ -63,7 +63,7 @@ def _sent_at(header: str | None) -> datetime | None:
         return None
     try:
         sent = parsedate_to_datetime(header)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return sent if sent.tzinfo else sent.replace(tzinfo=UTC)
 
