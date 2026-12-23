@@ -1,0 +1,19 @@
+version: 2
+
+sources:
+  - name: receipts
+    description: >
+      Receipts that the Python parsers made from `inbox.emails` (ADR 0030).
+      The `receipts` source replaces these tables on every run, so `_dlt_id`
+      values change on each run. Never keep `_dlt_id` after staging.
+    database: raw
+    schema: receipts
+    tables:
+      - name: parsed_receipts
+        description: "One row per email that parsed into a receipt. Key: (inbox_id, message_id)."
+      - name: parsed_receipts__line_items
+        description: >
+          One row per line on a parsed receipt. dlt writes this child table.
+          `_dlt_parent_id` is the `_dlt_id` of the parent receipt row.
+      - name: parse_failures
+        description: "One row per email that did not parse. Key: (inbox_id, message_id)."

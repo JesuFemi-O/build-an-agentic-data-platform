@@ -1,0 +1,23 @@
+version: 2
+
+seeds:
+  - name: currency_time_zones
+    description: >
+      The local time zone for each receipt currency. The Uber parser builds
+      `ordered_at` in this zone, and staging uses it to rebuild local time.
+      Keep it in step with `ingestion/parsers/uber.py`.
+      Grain: one row per currency.
+    config:
+      column_types:
+        currency: varchar
+        time_zone: varchar
+    columns:
+      - name: currency
+        description: The ISO 4217 code of the receipt currency.
+        data_tests:
+          - unique
+          - not_null
+      - name: time_zone
+        description: The IANA time zone name.
+        data_tests:
+          - not_null
