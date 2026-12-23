@@ -1,0 +1,96 @@
+version: 2
+
+unit_tests:
+  - name: a_glovo_confirmation_goes_only_when_a_receipt_matches
+    description: >
+      A 2023 confirmation goes when a 2023 receipt has the same inbox,
+      merchant, amount and currency within 3 hours. Other confirmations stay.
+    model: int_orders__deduplicated
+    given:
+      - input: ref('stg_receipts__parsed_receipts')
+        rows:
+          - {inbox_id: a, message_id: c1, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 10:00:00+00"}
+          - {inbox_id: a, message_id: r1, service: glovo, parser_version: glovo-receipt-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 11:00:00+00"}
+          - {inbox_id: a, message_id: c2, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 16:00:00+00"}
+          - {inbox_id: b, message_id: c3, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 10:30:00+00"}
+          - {inbox_id: a, message_id: c4, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 120, currency: NGN, ordered_at_utc: "2023-05-01 11:00:00+00"}
+      - input: ref('stg_inbox__emails')
+        rows: []
+    expect:
+      rows:
+        - {inbox_id: a, message_id: r1, duplicate_count: 1}
+        - {inbox_id: a, message_id: c2, duplicate_count: 0}
+        - {inbox_id: b, message_id: c3, duplicate_count: 0}
+        - {inbox_id: a, message_id: c4, duplicate_count: 0}
+
+  - name: the_latest_uber_email_for_one_trip_stays
+    description: >
+      Uber rows with the same inbox, service and order time are one trip. The
+      latest email by sent_at stays, then the lowest message_id.
+    model: int_orders__deduplicated
+    given:
+      - input: ref('stg_receipts__parsed_receipts')
+        rows:
+          - {inbox_id: a, message_id: u1, service: ride, ordered_at_utc: "2024-02-01 08:00:00+00"}
+          - {inbox_id: a, message_id: u2, service: ride, ordered_at_utc: "2024-02-01 08:00:00+00"}
+          - {inbox_id: a, message_id: u3, service: ride, ordered_at_utc: "2024-02-01 08:00:00+00"}
+          - {inbox_id: a, message_id: u4, service: eats, ordered_at_utc: "2024-02-01 08:00:00+00"}
+          - {inbox_id: b, message_id: u5, service: ride, ordered_at_utc: "2024-02-01 08:00:00+00"}
+          - {inbox_id: a, message_id: u7, service: ride, ordered_at_utc: "2024-02-02 08:00:00+00"}
+          - {inbox_id: a, message_id: u6, service: ride, ordered_at_utc: "2024-02-02 08:00:00+00"}
+      - input: ref('stg_inbox__emails')
+        rows:
+          - {inbox_id: a, message_id: u1, sent_at: "2024-02-01 09:00:00+00"}
+          - {inbox_id: a, message_id: u2, sent_at: "2024-02-01 10:00:00+00"}
+          - {inbox_id: a, message_id: u3, sent_at: null}
+          - {inbox_id: a, message_id: u6, sent_at: "2024-02-02 09:00:00+00"}
+          - {inbox_id: a, message_id: u7, sent_at: "2024-02-02 09:00:00+00"}
+    expect:
+      rows:
+        - {inbox_id: a, message_id: u2, duplicate_count: 2}
+        - {inbox_id: a, message_id: u4, duplicate_count: 0}
+        - {inbox_id: b, message_id: u5, duplicate_count: 0}
+        - {inbox_id: a, message_id: u6, duplicate_count: 1}
+
+  - name: orders_convert_the_paid_amount_at_the_order_date_rate
+    description: >
+      NGN gets a rate of 1. Other currencies take the latest rate on or before
+      the order date. A charged amount wins over the fare.
+    model: int_orders__converted
+    given:
+      - input: ref('int_orders__deduplicated')
+        rows:
+          - {order_id: o1, amount: 1000, currency: NGN, order_date: "2024-01-07"}
+          - {order_id: o2, amount: 10, currency: CAD, order_date: "2024-01-07"}
+          - {order_id: o3, amount: 10, currency: CAD, charged_amount: 7000, charged_currency: NGN, order_date: "2024-01-07"}
+          - {order_id: o4, amount: 5, currency: GBP, charged_amount: 8, charged_currency: CAD, order_date: "2024-01-08"}
+      - input: ref('stg_fx_rates__rates')
+        rows:
+          - {rate_date: "2024-01-05", base: CAD, quote: NGN, rate: 600, rate_source: frankfurter}
+          - {rate_date: "2024-01-08", base: CAD, quote: NGN, rate: 700, rate_source: manual}
+          - {rate_date: "2024-01-07", base: GBP, quote: NGN, rate: 900, rate_source: frankfurter}
+    expect:
+      rows:
+        - {order_id: o1, paid_currency: NGN, fx_rate: 1, fx_rate_date: "2024-01-07", fx_source: identity, amount_ngn: 1000}
+        - {order_id: o2, paid_currency: CAD, fx_rate: 600, fx_rate_date: "2024-01-05", fx_source: frankfurter, amount_ngn: 6000}
+        - {order_id: o3, paid_currency: NGN, fx_rate: 1, fx_rate_date: "2024-01-07", fx_source: identity, amount_ngn: 7000}
+        - {order_id: o4, paid_currency: CAD, fx_rate: 700, fx_rate_date: "2024-01-08", fx_source: manual, amount_ngn: 5600}
+
+  - name: line_items_keep_only_surviving_orders_and_convert_to_ngn
+    description: >
+      Lines of a dropped email go. A line converts at the NGN per unit of the
+      receipt currency that its order paid.
+    model: int_line_items__flagged
+    given:
+      - input: ref('stg_receipts__line_items')
+        rows:
+          - {inbox_id: a, message_id: m1, line_number: 1, line_total: 4, quantity: 2}
+          - {inbox_id: a, message_id: m1, line_number: 2, line_total: 6, quantity: 1}
+          - {inbox_id: a, message_id: m2, line_number: 1, line_total: 5, quantity: 1}
+      - input: ref('int_orders__converted')
+        rows:
+          - {order_id: o1, inbox_id: a, message_id: m1, amount: 10, amount_ngn: 6000, line_items_match_subtotal: false}
+    expect:
+      rows:
+        - {order_id: o1, line_number: 1, line_total_ngn: 2400, line_items_match_subtotal: false}
+        - {order_id: o1, line_number: 2, line_total_ngn: 3600, line_items_match_subtotal: false}
