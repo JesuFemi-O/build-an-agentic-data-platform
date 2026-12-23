@@ -43,3 +43,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0031](modelling/0031-fx-rate-source.md) | Load FX rates from Frankfurter, with a hand-kept CSV fallback | modelling | accepted | D8 |
 | [0032](ingestion/0032-parser-sent-at-and-receipt-flags.md) | Parsers can read the email date, and receipts carry two quality flags | ingestion | accepted | D2 |
 | [0033](access/0033-agents-cannot-reach-prod.md) | Agents cannot hold prod tokens or run prod targets | access | accepted | — |
+| [0034](warehouse/0034-marts-database.md) | Write the marts to their own database, and share all of it | warehouse | proposed | M4 |
