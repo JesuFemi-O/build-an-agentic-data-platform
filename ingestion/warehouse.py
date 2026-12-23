@@ -1,0 +1,198 @@
+"""Apply the warehouse SQL as svc_pipeline and check it as svc_reader (ADR 0011).
+
+From the repo root, in a shell that holds the prod tokens:
+
+    uv run python -m ingestion.warehouse apply [--only databases]
+    uv run python -m ingestion.warehouse check
+
+Only a human runs these, against MotherDuck. The commands never print a
+token or a share URL. `check` prints table names and row counts only.
+"""
+
+import os
+from pathlib import Path
+from typing import Annotated, Any
+
+import duckdb
+import typer
+
+SQL_DIR = Path(__file__).resolve().parent.parent / "warehouse"
+WRITE_TOKEN = "MOTHERDUCK_TOKEN"
+READ_TOKEN = "MOTHERDUCK_READ_SCALING_TOKEN"
+SHARE = "marts_share"
+# The reader attaches the share under the name of its source database, so a
+# view that names `analytics.marts.<table>` still resolves.
+SHARE_ALIAS = "analytics"
+MARTS = "marts"
+
+app = typer.Typer(help="Apply and check the MotherDuck access SQL.")
+
+
+class CheckFailed(Exception):
+    """The reader sees too much, or too little."""
+
+
+def sql_files(only: str | None = None) -> list[Path]:
+    """Return the SQL files in run order. `only` keeps one, by name without prefix."""
+    files = sorted(SQL_DIR.glob("*.sql"))
+    if only is None:
+        return files
+    picked = [f for f in files if f.stem.split("_", 1)[-1] == only]
+    if not picked:
+        names = [f.stem.split("_", 1)[-1] for f in files]
+        raise typer.BadParameter(f"no SQL file {only!r}. Known: {names}")
+    return picked
+
+
+def split_statements(text: str) -> list[str]:
+    """Split a SQL file into statements. Full-line `--` comments are removed."""
+    lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("--")]
+    parts = "\n".join(lines).split(";")
+    return [p.strip() for p in parts if p.strip()]
+
+
+def read_token(name: str) -> str:
+    """Return the token in env var `name`. The error names the variable only."""
+    token = os.environ.get(name, "").strip()
+    if not token:
+        raise CheckFailed(f"set {name} in your shell (see warehouse/README.md)")
+    if "'" in token:
+        raise CheckFailed(f"{name} holds a quote character, so it is not a token")
+    return token
+
+
+def connect(token: str) -> Any:
+    """Open the MotherDuck workspace with `token`.
+
+    The token goes in a setting, not in the connection string. The setting
+    must be set after the extension loads and before `md:` is attached.
+    """
+    con = duckdb.connect()
+    con.execute("install motherduck")
+    con.execute("load motherduck")
+    try:
+        con.execute(f"set motherduck_token = '{token}'")
+    except duckdb.Error:
+        # The error text can repeat the statement, so it is not shown.
+        raise CheckFailed("MotherDuck did not accept the token setting") from None
+    con.execute("attach 'md:'")
+    return con
+
+
+def apply_sql(con: Any, files: list[Path]) -> list[tuple[str, int]]:
+    """Run each statement of each file in order. Return (file, statements run)."""
+    done = []
+    for path in files:
+        statements = split_statements(path.read_text())
+        for statement in statements:
+            con.execute(statement)
+        done.append((path.name, len(statements)))
+    return done
+
+
+def _share_url(con: Any) -> str:
+    rows = con.execute(
+        "select url from md_information_schema.shared_with_me where name = ?",
+        [SHARE],
+    ).fetchall()
+    if not rows:
+        raise CheckFailed(f"the reader has no grant on {SHARE}. Run `apply` first")
+    return rows[0][0]
+
+
+def _databases(con: Any) -> set[str]:
+    rows = con.execute("select database_name from duckdb_databases()").fetchall()
+    return {r[0] for r in rows}
+
+
+def attach_share(con: Any) -> None:
+    """Attach the share as `analytics` if the reader has not attached it yet.
+
+    A read scaling token cannot attach. The first attach needs a read/write
+    token of the reader, once (see warehouse/README.md).
+    """
+    url = _share_url(con)
+    if SHARE_ALIAS in _databases(con):
+        return
+    try:
+        con.execute(f"attach '{url}' as {SHARE_ALIAS}")
+    except duckdb.Error as error:
+        raise CheckFailed(
+            f"could not attach {SHARE} as {SHARE_ALIAS}: {type(error).__name__}. "
+            "Attach it once with a read/write token of svc_reader"
+        ) from None
+
+
+def visible_tables(con: Any, database: str) -> list[tuple[str, str]]:
+    """Return (schema, table) for every table and view in `database`."""
+    query = """
+        select schema_name, table_name from duckdb_tables() where database_name = ?
+        union
+        select schema_name, view_name from duckdb_views()
+        where database_name = ? and not internal
+        order by all
+    """
+    return con.execute(query, [database, database]).fetchall()
+
+
+def check_boundary(con: Any) -> list[str]:
+    """Return the marts tables. Fail if the reader sees `raw` or a non-marts schema."""
+    if "raw" in _databases(con):
+        raise CheckFailed("the reader can see the `raw` database")
+    tables = visible_tables(con, SHARE_ALIAS)
+    leaked = sorted({schema for schema, _ in tables if schema != MARTS})
+    if leaked:
+        raise CheckFailed(f"the share exposes non-marts schemas: {leaked}")
+    if not tables:
+        raise CheckFailed(f"the share exposes no tables in {MARTS}")
+    return [table for _, table in tables]
+
+
+def count_rows(con: Any, tables: list[str]) -> list[tuple[str, int]]:
+    """Return (table, row count) for each marts table in the share."""
+    counts = []
+    for table in tables:
+        name = f'{SHARE_ALIAS}.{MARTS}."{table}"'
+        (count,) = con.execute(f"select count(*) from {name}").fetchone()
+        counts.append((table, count))
+    return counts
+
+
+@app.command()
+def apply(
+    only: Annotated[
+        str | None, typer.Option(help="Run one file, for example `databases`.")
+    ] = None,
+) -> None:
+    """Run the warehouse SQL as svc_pipeline (token in MOTHERDUCK_TOKEN)."""
+    files = sql_files(only)
+    try:
+        con = connect(read_token(WRITE_TOKEN))
+        done = apply_sql(con, files)
+    except (CheckFailed, duckdb.Error) as error:
+        typer.echo(f"apply failed: {error}", err=True)
+        raise typer.Exit(1) from None
+    for name, count in done:
+        typer.echo(f"{name}: {count} statement(s)")
+
+
+@app.command()
+def check() -> None:
+    """Read the share as svc_reader (token in MOTHERDUCK_READ_SCALING_TOKEN)."""
+    # Never fall back to the write token: only the reader token may connect.
+    os.environ.pop(WRITE_TOKEN, None)
+    os.environ.pop(WRITE_TOKEN.lower(), None)
+    try:
+        con = connect(read_token(READ_TOKEN))
+        attach_share(con)
+        counts = count_rows(con, check_boundary(con))
+    except (CheckFailed, duckdb.Error) as error:
+        typer.echo(f"check failed: {error}", err=True)
+        raise typer.Exit(1) from None
+    for table, count in counts:
+        typer.echo(f"{MARTS}.{table}: {count} rows")
+    typer.echo(f"ok: the reader sees {len(counts)} marts table(s) and no `raw`")
+
+
+if __name__ == "__main__":
+    app()
