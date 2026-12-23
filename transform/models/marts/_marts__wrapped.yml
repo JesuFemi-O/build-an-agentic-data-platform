@@ -1,0 +1,97 @@
+version: 2
+
+models:
+  - name: mart_wrapped
+    description: >
+      The Wrapped numbers for each year, in one tall table. The video, the
+      Dive and the app read the same rows by `metric_name`. A new metric is a
+      new row, not a new column. Late night is local 22:00 to 04:00. Orders
+      with an email header date count in totals, but not in late-night orders.
+      Grain: one row per year, metric and rank.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [year, metric_name, rank]
+    columns:
+      - name: year
+        description: The calendar year of the local order date.
+        data_tests:
+          - not_null
+      - name: metric_name
+        description: The metric, for example `total_spent_ngn` or `top_merchants`.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - total_spent_ngn
+                  - orders_by_service
+                  - top_merchants
+                  - top_city
+                  - longest_streak_days
+                  - late_night_orders
+                  - busiest_month
+      - name: metric_value
+        description: The number. NGN for `total_spent_ngn`, days for streaks, else an order count.
+      - name: rank
+        description: The position in a ranked metric, from 1. Always 1 for a single number.
+        data_tests:
+          - not_null
+      - name: detail
+        description: What the number is about, for example the merchant, the service or the dates.
+
+unit_tests:
+  - name: wrapped_metrics_for_two_years
+    description: >
+      Late night is local hours 22 to 3: hours 21 and 4 do not count. A
+      header-date order counts in totals but not in late-night orders. A ride
+      has no merchant. Every rank restarts each year.
+    model: mart_wrapped
+    given:
+      - input: ref('fct_orders')
+        rows:
+          - {order_id: o1, service: glovo, order_date: "2024-03-01", order_hour_local: 21, is_date_from_header: false, amount_ngn: 100, merchant_id: m1, city_id: c1}
+          - {order_id: o2, service: glovo, order_date: "2024-03-02", order_hour_local: 22, is_date_from_header: false, amount_ngn: 50, merchant_id: m1, city_id: c1}
+          - {order_id: o3, service: eats, order_date: "2024-03-02", order_hour_local: 3, is_date_from_header: false, amount_ngn: 20, merchant_id: m2, city_id: c1}
+          - {order_id: o4, service: ride, order_date: "2024-04-02", order_hour_local: 4, is_date_from_header: false, amount_ngn: 30, merchant_id: null, city_id: c1}
+          - {order_id: o5, service: ride, order_date: "2024-04-03", order_hour_local: 23, is_date_from_header: true, amount_ngn: 10, merchant_id: null, city_id: c2}
+          - {order_id: o6, service: eats, order_date: "2025-01-01", order_hour_local: 0, is_date_from_header: false, amount_ngn: 40, merchant_id: m2, city_id: c2}
+      - input: ref('dim_merchant')
+        rows:
+          - {merchant_id: m1, merchant_name: Shop A}
+          - {merchant_id: m2, merchant_name: Shop B}
+      - input: ref('dim_city')
+        rows:
+          - {city_id: c1, city_name: City A}
+          - {city_id: c2, city_name: City B}
+      - input: ref('dim_date')
+        rows:
+          - {date_day: "2024-03-01", year: 2024, month_label: 2024-03}
+          - {date_day: "2024-03-02", year: 2024, month_label: 2024-03}
+          - {date_day: "2024-04-02", year: 2024, month_label: 2024-04}
+          - {date_day: "2024-04-03", year: 2024, month_label: 2024-04}
+          - {date_day: "2025-01-01", year: 2025, month_label: 2025-01}
+      - input: ref('int_order_days__streaked')
+        rows:
+          - {year: 2024, first_day: "2024-03-01", last_day: "2024-03-02", streak_days: 2}
+          - {year: 2024, first_day: "2024-04-02", last_day: "2024-04-03", streak_days: 2}
+          - {year: 2025, first_day: "2025-01-01", last_day: "2025-01-01", streak_days: 1}
+    expect:
+      rows:
+        - {year: 2024, metric_name: total_spent_ngn, metric_value: 210, rank: 1, detail: "orders: 5"}
+        - {year: 2024, metric_name: orders_by_service, metric_value: 2, rank: 1, detail: glovo}
+        - {year: 2024, metric_name: orders_by_service, metric_value: 2, rank: 2, detail: ride}
+        - {year: 2024, metric_name: orders_by_service, metric_value: 1, rank: 3, detail: eats}
+        - {year: 2024, metric_name: top_merchants, metric_value: 2, rank: 1, detail: Shop A}
+        - {year: 2024, metric_name: top_merchants, metric_value: 1, rank: 2, detail: Shop B}
+        - {year: 2024, metric_name: top_city, metric_value: 4, rank: 1, detail: City A}
+        - {year: 2024, metric_name: longest_streak_days, metric_value: 2, rank: 1, detail: 2024-03-01 to 2024-03-02}
+        - {year: 2024, metric_name: late_night_orders, metric_value: 2, rank: 1, detail: "orders with no order time left out: 1"}
+        - {year: 2024, metric_name: busiest_month, metric_value: 3, rank: 1, detail: 2024-03}
+        - {year: 2025, metric_name: total_spent_ngn, metric_value: 40, rank: 1, detail: "orders: 1"}
+        - {year: 2025, metric_name: orders_by_service, metric_value: 1, rank: 1, detail: eats}
+        - {year: 2025, metric_name: top_merchants, metric_value: 1, rank: 1, detail: Shop B}
+        - {year: 2025, metric_name: top_city, metric_value: 1, rank: 1, detail: City B}
+        - {year: 2025, metric_name: longest_streak_days, metric_value: 1, rank: 1, detail: 2025-01-01 to 2025-01-01}
+        - {year: 2025, metric_name: late_night_orders, metric_value: 1, rank: 1, detail: "orders with no order time left out: 0"}
+        - {year: 2025, metric_name: busiest_month, metric_value: 1, rank: 1, detail: 2025-01}

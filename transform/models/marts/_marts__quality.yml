@@ -1,0 +1,72 @@
+version: 2
+
+models:
+  - name: fct_email_parses
+    description: >
+      The parse outcome of every loaded email, for data quality. A Dive
+      health tile and the agent read it to judge how complete the numbers
+      are (C6). It holds keys, groups and reason codes only. The test
+      `assert_parse_rate_at_least_95_percent` reads it.
+      Grain: one row per email in one inbox.
+    data_tests:
+      # A `pending` email means the last `receipts` run did not see it, so
+      # the totals miss its order. A full `receipts` run clears the warning.
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "outcome != 'pending'"
+          config:
+            severity: warn
+    columns:
+      - name: email_id
+        description: A hash of `inbox_id` and `message_id`.
+        data_tests:
+          - unique
+          - not_null
+      - name: inbox_id
+        description: The inbox alias, for example `personal`.
+        data_tests:
+          - not_null
+      - name: sender_group
+        description: The sender group from the inbox config, for example `uber`.
+        data_tests:
+          - not_null
+      - name: outcome
+        description: >
+          `parsed`, `failed`, `skipped` (not a receipt), or `pending` (the
+          `receipts` source has not run on this email yet).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [parsed, failed, skipped, pending]
+      - name: reason
+        description: Why the email did not parse. Null for parsed emails.
+      - name: parser_version
+        description: The parser template that parsed the email. Null when it did not parse.
+      - name: sent_date
+        description: The UTC date of the email `Date` header. Null when the header does not parse.
+
+unit_tests:
+  - name: emails_get_one_parse_outcome
+    description: Each email is parsed, failed, skipped or pending, never two of them.
+    model: fct_email_parses
+    given:
+      - input: ref('stg_inbox__emails')
+        rows:
+          - {inbox_id: a, message_id: m1, sender_group: g1}
+          - {inbox_id: a, message_id: m2, sender_group: g2}
+          - {inbox_id: a, message_id: m3, sender_group: g3}
+          - {inbox_id: a, message_id: m4, sender_group: g4}
+      - input: ref('stg_receipts__parsed_receipts')
+        rows:
+          - {inbox_id: a, message_id: m1, parser_version: v1}
+      - input: ref('stg_receipts__parse_failures')
+        rows:
+          - {inbox_id: a, message_id: m2, reason: skipped, is_skipped: true}
+          - {inbox_id: a, message_id: m3, reason: unknown_layout, is_skipped: false}
+    expect:
+      rows:
+        - {sender_group: g1, outcome: parsed, reason: null, parser_version: v1}
+        - {sender_group: g2, outcome: skipped, reason: skipped, parser_version: null}
+        - {sender_group: g3, outcome: failed, reason: unknown_layout, parser_version: null}
+        - {sender_group: g4, outcome: pending, reason: null, parser_version: null}
