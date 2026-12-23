@@ -1,6 +1,7 @@
 """`adp` loads `.env`, and a missing credential gives one short line per profile."""
 
 import os
+from datetime import UTC, datetime
 
 import pytest
 from dlt.common.configuration.exceptions import ConfigFieldMissingException
@@ -8,7 +9,7 @@ from dlt.common.configuration.resolve import resolve_configuration
 from dlt.destinations.impl.postgres.configuration import PostgresClientConfiguration
 from typer.testing import CliRunner
 
-from ingestion import cli, config_errors, ledger
+from ingestion import cli, config_errors, factory, ledger
 from ingestion.cli import app
 from ingestion.sources.inbox import imap
 from tests.conftest import BASE, PASSWORDS, RIDE, use_config
@@ -56,6 +57,17 @@ def test_env_prod_is_never_read(pipeline_env, env_var):
     assert runner.invoke(app, ["sources"]).exit_code == 0
     assert os.environ.get("ADP_TEST_DEV") == "1"
     assert "ADP_TEST_PROD" not in os.environ
+
+
+def test_the_prod_token_in_the_env_file_is_skipped(pipeline_env, env_var):
+    env_var("MOTHERDUCK_TOKEN", "ADP_TEST_DEV")
+    (pipeline_env / ".env").write_text("MOTHERDUCK_TOKEN=fake\nADP_TEST_DEV=1\n")
+    result = runner.invoke(app, ["sources"])
+    assert result.exit_code == 0, result.output
+    assert "MOTHERDUCK_TOKEN" not in os.environ
+    assert os.environ.get("ADP_TEST_DEV") == "1"
+    assert result.output.count("skipped MOTHERDUCK_TOKEN in .env") == 1
+    assert "fake" not in result.output
 
 
 # The `work` profile keeps its credentials, `personal` has none.
@@ -121,3 +133,21 @@ def test_short_message_finds_a_wrapped_nested_field(pipeline_env):
     assert "[destination.md.credentials]" in message
     assert "DESTINATION__MD__CREDENTIALS__*" in message
     assert config_errors.short_message(RuntimeError("boom")) is None
+
+
+def test_a_failed_ledger_write_logs_the_short_line(pipeline_env, monkeypatch, caplog):
+    with pytest.raises(ConfigFieldMissingException) as caught:
+        resolve_configuration(
+            PostgresClientConfiguration()._bind_dataset_name("x"),
+            sections=("destination", "md"),
+        )
+
+    def fail(*args: object) -> None:
+        raise caught.value
+
+    monkeypatch.setattr(ledger, "write_run", fail)
+    record = ledger.RunRecord("p", "s", "a", "md", datetime.now(UTC), 0.0, "failed")
+    factory._write_ledger("md", record)
+    (line,) = [m for m in caplog.messages if "LEDGER WRITE FAILED" in m]
+    assert "missing" in line and "in [destination.md.credentials]" in line
+    assert "were tried in" not in line

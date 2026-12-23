@@ -4,6 +4,8 @@ It never prints credentials. Errors show the exception text only.
 """
 
 import json
+import logging
+import os
 from collections.abc import Mapping
 from datetime import date
 from typing import Annotated, Any
@@ -11,13 +13,17 @@ from typing import Annotated, Any
 import typer
 from dlt.common.configuration.container import Container
 from dlt.common.configuration.specs.pluggable_run_context import PluggableRunContext
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 from ingestion import config_errors, factory, ledger, logs
 from ingestion.sources.registry import SOURCES
 
 # The folder of the `.env` file that `adp` loads: the repo root.
 ENV_DIR = ledger.ROOT
+# The prod write token. `adp` takes it from the shell only (ADR 0033).
+SHELL_ONLY = "MOTHERDUCK_TOKEN"
+
+log = logging.getLogger(__name__)
 
 app = typer.Typer(
     help="Run and inspect the data platform pipelines.", no_args_is_help=True
@@ -73,7 +79,11 @@ def _cause(exc: BaseException) -> str:
 
 def _load_env() -> None:
     """Load `.env` only, never `.env.prod`. A variable already set wins."""
-    load_dotenv(ENV_DIR / ".env", override=False, interpolate=False)
+    for name, value in dotenv_values(ENV_DIR / ".env", interpolate=False).items():
+        if name.upper() == SHELL_ONLY:
+            log.warning("skipped %s in .env: it must not be there (ADR 0033)", name)
+        elif value is not None:
+            os.environ.setdefault(name, value)
 
 
 @app.callback()
