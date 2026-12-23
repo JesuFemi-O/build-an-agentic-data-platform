@@ -41,4 +41,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0029](ingestion/0029-rename-instance-to-profile.md) | Rename "instance" to "profile" | ingestion | accepted | D15 |
 | [0030](ingestion/0030-receipt-schema-and-parse-path.md) | Receipt schema and parse path | ingestion | accepted | D2 |
 | [0031](modelling/0031-fx-rate-source.md) | Load FX rates from Frankfurter, with a hand-kept CSV fallback | modelling | accepted | D8 |
-| [0032](ingestion/0032-parser-sent-at-and-receipt-flags.md) | Parsers can read the email date, and receipts carry two quality flags | ingestion | proposed | D2 |
+| [0032](ingestion/0032-parser-sent-at-and-receipt-flags.md) | Parsers can read the email date, and receipts carry two quality flags | ingestion | accepted | D2 |

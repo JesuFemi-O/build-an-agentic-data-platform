@@ -1,7 +1,7 @@
 ---
 id: "0032"
 title: Parsers can read the email date, and receipts carry two quality flags
-status: proposed
+status: accepted
 date: 2026-12-23
 domain: ingestion
 supersedes: null
