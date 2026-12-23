@@ -1,0 +1,136 @@
+version: 2
+
+models:
+  - name: int_orders__deduplicated
+    description: >
+      Parsed receipts with each order counted once (#86). A Glovo 2023
+      confirmation goes when a Glovo 2023 receipt has the same inbox, merchant,
+      amount and currency, and an order time within 3 hours. Uber rows with the
+      same inbox, service and exact order time are one trip: the latest email
+      by `sent_at` stays, then the lowest `message_id`. No rule joins orders
+      across inboxes.
+      Grain: one row per order.
+    columns:
+      - name: order_id
+        description: A hash of the surviving email key `(inbox_id, message_id)`. Stable across rebuilds.
+        data_tests:
+          - unique
+          - not_null
+      - name: inbox_id
+        description: The inbox alias, for example `personal`.
+        data_tests:
+          - not_null
+      - name: message_id
+        description: The `Message-ID` of the surviving email. It stops here and does not reach marts.
+        data_tests:
+          - not_null
+      - name: service
+        description: "`ride`, `eats` or `glovo`."
+        data_tests:
+          - not_null
+      - name: ordered_at_utc
+        description: The order time as an instant.
+      - name: ordered_at_local
+        description: The order time in the local zone of the receipt currency.
+      - name: order_date
+        description: The local order date.
+      - name: merchant_key
+        description: The merchant in lower case with single spaces. Null for rides.
+      - name: city_key
+        description: The city in lower case with single spaces.
+      - name: amount
+        description: The total that the receipt shows, in `currency`.
+      - name: currency
+        description: The currency that the receipt shows.
+      - name: charged_amount
+        description: The amount charged to the card, when it differs from the fare.
+      - name: charged_currency
+        description: The currency of `charged_amount`.
+      - name: is_date_from_header
+        description: True when the order time is the email send time (ADR 0032).
+      - name: line_items_match_subtotal
+        description: True when the line totals add up, false when they do not, null when the parser does not check (#93).
+      - name: duplicate_count
+        description: The number of extra emails dropped into this order. 0 when there were none.
+        data_tests:
+          - not_null
+
+  - name: int_orders__converted
+    description: >
+      Orders with one NGN amount, at the rate on the local order date
+      (ADR 0014, ADR 0031). The paid amount is converted:
+      `coalesce(charged_amount, amount)` in
+      `coalesce(charged_currency, currency)`. NGN gets a rate of 1.
+      Grain: one row per order.
+    data_tests:
+      - dbt_utils.expression_is_true:
+          name: fx_rate_is_at_most_7_days_old
+          arguments:
+            expression: "paid_currency = 'NGN' or order_date - fx_rate_date <= 7"
+    columns:
+      - name: order_id
+        description: The order key from `int_orders__deduplicated`.
+        data_tests:
+          - unique
+          - not_null
+      - name: paid_amount
+        description: The money that was paid, in `paid_currency`.
+        data_tests:
+          - not_null
+      - name: paid_currency
+        description: The currency of `paid_amount`.
+        data_tests:
+          - not_null
+      - name: fx_rate
+        description: NGN per one unit of `paid_currency`. Null means no rate on or before the order date.
+        data_tests:
+          - not_null
+      - name: fx_rate_date
+        description: The day of the rate used. The order date for NGN.
+      - name: fx_source
+        description: "`frankfurter` or `manual`, or `identity` for NGN."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [frankfurter, manual, identity]
+      - name: amount_ngn
+        description: "`paid_amount` times `fx_rate`, rounded to 2 decimals."
+        data_tests:
+          - not_null
+
+  - name: int_line_items__flagged
+    description: >
+      Lines of the orders that survive dedupe, with the #93 flag. Do not trust
+      item spend when `line_items_match_subtotal` is false: the order total is
+      right, but the lines may not add up to it. `analyses/flagged_line_items.sql`
+      lists these orders.
+      Grain: one row per line on an order.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, line_number]
+    columns:
+      - name: order_id
+        description: The order of the line.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_orders__converted')
+                field: order_id
+      - name: line_number
+        description: The position of the line on the receipt, from 1.
+        data_tests:
+          - not_null
+      - name: item_name
+        description: The item as the receipt shows it.
+      - name: quantity
+        description: The number of units.
+      - name: line_total
+        description: The line total in the receipt currency.
+      - name: unit_price
+        description: "`line_total` divided by `quantity`."
+      - name: line_items_match_subtotal
+        description: The flag of the order. False means the lines do not add up.
+      - name: line_total_ngn
+        description: "`line_total` times the NGN per unit of the receipt currency that the order paid."
