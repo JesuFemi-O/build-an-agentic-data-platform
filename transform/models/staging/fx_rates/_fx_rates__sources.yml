@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: fx_rates
+    description: >
+      Daily rates to NGN (ADR 0031). `rate` is NGN per one unit of `base`.
+      Both tables always exist: the source creates them with no rows.
+    database: raw
+    schema: fx_rates
+    tables:
+      - name: rates
+        description: "Rates from Frankfurter. One row per day and currency pair. Key: (rate_date, base, quote)."
+      - name: manual_rates
+        description: Rates that a human adds in `manual_rates.csv`. They win over `rates`.

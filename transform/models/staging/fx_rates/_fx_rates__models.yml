@@ -1,0 +1,57 @@
+version: 2
+
+models:
+  - name: stg_fx_rates__rates
+    description: >
+      Daily FX rates from the API and the manual CSV. A manual row wins.
+      Grain: one row per day, base currency and quote currency.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [rate_date, base, quote]
+    columns:
+      - name: rate_date
+        description: The day of the rate.
+        data_tests:
+          - not_null
+      - name: base
+        description: The order currency, for example `GBP`.
+        data_tests:
+          - not_null
+      - name: quote
+        description: The reporting currency. Always `NGN`.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [NGN]
+      - name: rate
+        description: NGN per one unit of `base`.
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "> 0"
+      - name: rate_source
+        description: "`frankfurter` or `manual`. The raw column is `source`."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [frankfurter, manual]
+
+unit_tests:
+  - name: a_manual_rate_wins_over_the_api_rate
+    description: On the same day and pair, the CSV row replaces the API row.
+    model: stg_fx_rates__rates
+    given:
+      - input: source('fx_rates', 'rates')
+        rows:
+          - {rate_date: "2024-01-02", base: GBP, quote: NGN, rate: 1000, source: frankfurter}
+          - {rate_date: "2024-01-03", base: GBP, quote: NGN, rate: 1100, source: frankfurter}
+      - input: source('fx_rates', 'manual_rates')
+        rows:
+          - {rate_date: "2024-01-02", base: gbp, quote: ngn, rate: 1500, source: manual}
+    expect:
+      rows:
+        - {rate_date: "2024-01-02", base: GBP, rate: 1500, rate_source: manual}
+        - {rate_date: "2024-01-03", base: GBP, rate: 1100, rate_source: frankfurter}
