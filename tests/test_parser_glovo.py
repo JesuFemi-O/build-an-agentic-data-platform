@@ -388,3 +388,12 @@ def test_items_that_were_not_available_are_left_out():
     receipt = glovo.parse_delivered_2024(_discounted(items))
     assert receipt is not None
     assert [i.name for i in receipt.line_items] == ["Fake Rice", "Fake Stew"]
+
+
+def test_total_checks_the_products_subtotal_when_lines_disagree():
+    # The line says 3,800 but the subtotal and the total agree on 3,500.
+    items = _item_2024("1x", ["Fake Rice"], "₦1,300.00")
+    items += _item_2024("2x", ["Fake Stew"], "₦2,500.00")
+    receipt = glovo.parse_delivered_2024(_discounted(items))
+    assert receipt is not None
+    assert receipt.amount == Decimal("3500.00")

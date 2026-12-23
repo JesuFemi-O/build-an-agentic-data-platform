@@ -169,9 +169,14 @@ def _amounts(soup: BeautifulSoup) -> tuple[list[LineItem], list[tuple]]:
     return items, amounts
 
 
-def _check_total(items: list[LineItem], fees: list[tuple], total: Decimal) -> None:
-    charged = sum((item.total for item in items), Decimal(0))
-    charged += sum((fee[1] for fee in fees), Decimal(0))
+def _check_total(
+    items: list[LineItem], subtotal: Decimal | None, fees: list[tuple], total: Decimal
+) -> None:
+    """Fees plus the Products subtotal, or the line totals if there is none."""
+    goods = sum((item.total for item in items), Decimal(0))
+    charged = (goods if subtotal is None else subtotal) + sum(
+        (fee[1] for fee in fees), Decimal(0)
+    )
     if charged != total:
         raise ParseError("total_mismatch")
 
@@ -190,7 +195,8 @@ def _build(
     currency, zone = _currency(symbol)
     before_total = amounts[: amounts.index(totals[0])]
     fees = [row for row in before_total if row[0].lower() not in SUBTOTALS]
-    _check_total(items, fees, total)
+    subtotals = [row[1] for row in before_total if row[0].lower() == "products"]
+    _check_total(items, subtotals[0] if subtotals else None, fees, total)
     return Receipt(
         service="glovo",
         ordered_at=_ordered_at(soup, zone),
