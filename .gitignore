@@ -2,9 +2,6 @@
 .env
 .env.*
 !.env.example
-# Prod tokens. Only a human or a make prod-* target loads this file (ADR 0033).
-.env.prod
-!.env.prod.example
 .dlt/secrets.toml
 *.secrets.toml
 

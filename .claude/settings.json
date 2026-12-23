@@ -14,8 +14,8 @@
   },
   "permissions": {
     "deny": [
-      "Read(./.env.prod)",
-      "Read(**/.env.prod)",
+      "Read(//**/.env.prod)",
+      "Read(~/.config/adp/**)",
       "Bash(source *.env.prod*)",
       "Bash(. *.env.prod*)",
       "Bash(make prod-*)",

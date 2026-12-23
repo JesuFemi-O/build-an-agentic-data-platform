@@ -1,10 +1,11 @@
-"""Guard tests: the committed agent settings deny prod files and prod commands.
+"""Guard tests: agents get no prod write token, and settings deny prod commands.
 
-ADR 0033 makes "no agent touches prod" a control. These tests fail if a
-change removes a deny rule from `.claude/settings.json`.
+ADR 0033 makes "no agent touches prod" a control. The write token stays out
+of the repo folder. The deny rules in `.claude/settings.json` are a second layer.
 """
 
 import json
+import re
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -14,8 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SETTINGS = ROOT / ".claude" / "settings.json"
 
 REQUIRED_DENY = {
-    "Read(./.env.prod)",
-    "Read(**/.env.prod)",
+    "Read(//**/.env.prod)",
+    "Read(~/.config/adp/**)",
     "Bash(source *.env.prod*)",
     "Bash(. *.env.prod*)",
     "Bash(make prod-*)",
@@ -38,13 +39,22 @@ PROD_COMMANDS = [
     "uv run dbt build --target prod",
     "dbt run --target=prod",
     "dbt build -t prod",
+    "make check || dbt build -t prod",
+    # The rules match quoted text too, so agents use --body-file and -F.
+    "gh pr create --body 'run it with --target prod'",
 ]
 
 DEV_COMMANDS = [
     "make check",
     "uv run adp run inbox --profile main --dest raw_dev",
     "uv run dbt build --target dev",
+    # Text that names a prod command goes in a file, not on the command line.
+    "gh pr create --title 'chore: x' --body-file body.md",
+    "git commit -F msg.txt",
 ]
+
+# Claude Code splits a compound command on these separators (permissions docs).
+SEPARATORS = re.compile(r"\|\||&&|[;|&\n]")
 
 
 def _permissions() -> dict[str, list[str]]:
@@ -58,7 +68,7 @@ def _bash_patterns(rules: list[str]) -> list[str]:
 def _denied(command: str) -> bool:
     patterns = _bash_patterns(_permissions().get("deny", []))
     # Claude Code checks each part of a compound command on its own.
-    parts = [p.strip() for p in command.replace("&&", ";").split(";")]
+    parts = [p.strip() for p in SEPARATORS.split(command)]
     return any(fnmatchcase(p, pat) for p in parts for pat in patterns)
 
 
@@ -86,3 +96,12 @@ def test_prod_command_is_denied(command: str) -> None:
 @pytest.mark.parametrize("command", DEV_COMMANDS)
 def test_dev_command_is_not_denied(command: str) -> None:
     assert not _denied(command), command
+
+
+def test_env_example_has_no_write_token() -> None:
+    keys = {
+        line.split("=", 1)[0].strip()
+        for line in (ROOT / ".env.example").read_text().splitlines()
+        if "=" in line and not line.lstrip().startswith("#")
+    }
+    assert "MOTHERDUCK_TOKEN" not in keys
