@@ -8,3 +8,13 @@ sources:
     tables:
       - name: runs
         description: "One row per pipeline run. Key: (pipeline_name, started_at). `load_id` is null when a run fails before a load."
+        # Inbox freshness (ADR 0009). The factory writes one row for every run,
+        # also a run that finds no new mail, so this shows if ingestion stops.
+        # It runs in prod, where a schedule loads the inbox (M6). Run
+        # `dbt source freshness` there. A laptop is often off, so dev skips it.
+        config:
+          loaded_at_field: started_at
+          freshness:
+            warn_after: {count: 2, period: day}
+            error_after: {count: 7, period: day}
+            filter: "source = 'inbox' and status = 'succeeded'"

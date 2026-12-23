@@ -18,13 +18,6 @@ create table inbox.emails (
     _dlt_id varchar,
     text_plain varchar
 );
-create table inbox._dlt_loads (
-    load_id varchar,
-    schema_name varchar,
-    status bigint,
-    inserted_at timestamp with time zone,
-    schema_version_hash varchar
-);
 
 create schema receipts;
 create table receipts.parsed_receipts (

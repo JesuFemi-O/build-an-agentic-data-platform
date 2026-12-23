@@ -34,7 +34,7 @@ models:
 
 unit_tests:
   - name: a_failed_run_with_no_load_id_stays
-    description: A run that fails before a load has a null `load_id`. It keeps its row and gets a `run_id`.
+    description: A run that fails before a load has a null `load_id`. It keeps its row and gets its own `run_id` from the pipeline name and the start time.
     model: stg_ops__runs
     given:
       - input: source('ops', 'runs')
@@ -43,5 +43,5 @@ unit_tests:
           - {pipeline_name: inbox__personal__raw_dev, started_at: "2024-03-02 08:00:00+00", status: failed, load_id: null, error: "ValueError: no connection"}
     expect:
       rows:
-        - {started_at: "2024-03-01 08:00:00+00", status: succeeded, load_id: "1709280000.1", has_error: false}
-        - {started_at: "2024-03-02 08:00:00+00", status: failed, load_id: null, has_error: true}
+        - {run_id: 6236eee00b09e9af9fc68d713599de9e, started_at: "2024-03-01 08:00:00+00", status: succeeded, load_id: "1709280000.1", has_error: false}
+        - {run_id: 65d55d0502b93a2e54571234cd519371, started_at: "2024-03-02 08:00:00+00", status: failed, load_id: null, has_error: true}
