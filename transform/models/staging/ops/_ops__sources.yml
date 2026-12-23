@@ -1,0 +1,10 @@
+version: 2
+
+sources:
+  - name: ops
+    description: The run ledger that the pipeline factory writes (ADR 0009).
+    database: raw
+    schema: _ops
+    tables:
+      - name: runs
+        description: "One row per pipeline run. Key: load_id."
