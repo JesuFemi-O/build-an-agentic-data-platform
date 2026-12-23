@@ -167,7 +167,7 @@ The rate moved in three steps:
 | --- | --- | --- |
 | First real run | 419 of 557 | 75.2% |
 | After the subject filter and template fixes | 467 of 472 | 98.9% |
-| After more template fixes and the date fallback | 471 of 472 | 99.8% |
+| After the removed-item fix, the subtotal check and the date fallback | 471 of 472 | 99.8% |
 
 The count dropped from 557 to 472. The subject filter did that. It moved promos from `no_parser` to `skipped`, and `skipped` is outside the rate. The mail was never a receipt, so counting it as a failure would give a false picture. The 613 skipped rows are still in `parse_failures` for anyone who wants to look.
 
