@@ -11,7 +11,8 @@ line items plus the fees equal the total, so a misread row is a failure, not
 a wrong amount.
 
 A discounted line shows the paid line total and then the original price in a
-`product__original-price` cell. The parsers read the paid line total only.
+`product__original-price` cell. The parsers read the paid line total only. An item the shop did not have is
+struck through (`strikethrough`) and was not charged, so it is left out.
 
 `RECEIPT_SUBJECTS` lists the subject patterns of receipt mail. The router
 skips glovo mail whose subject matches none of them, for example a promo.
@@ -104,10 +105,15 @@ def _paid_price(cell: Tag) -> str:
     return _text(cell)
 
 
+def _removed(cell: Tag) -> bool:
+    """True when the shop did not have the item: the cell or its content is struck."""
+    return REMOVED in (cell.get("class") or []) or cell.select_one(f".{REMOVED}") is not None
+
+
 def _item_row(row: Tag) -> LineItem | None:
     """Read a (quantity, name, line total) row. Modifier lines are not names."""
     cells = _cells(row)
-    if len(cells) != 3 or cells[1].select_one(f".{REMOVED}"):
+    if len(cells) != 3 or any(_removed(cell) for cell in cells[1:]):
         return None
     quantity = QUANTITY.fullmatch(_text(cells[0]))
     money = _money(_paid_price(cells[2]))
