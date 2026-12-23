@@ -139,3 +139,43 @@ models:
         description: The #93 flag of the order. False means the lines do not add up.
       - name: item_spend_ngn
         description: "`line_total_ngn` when the flag is not false, else null. Use it for item spend."
+
+unit_tests:
+  - name: rides_get_no_merchant
+    description: >
+      A ride with a merchant name still gets a null `merchant_id`. A food
+      order gets the same hash as `dim_merchant`, and the local hour.
+    model: fct_orders
+    given:
+      - input: ref('int_orders__converted')
+        rows:
+          - {order_id: o1, service: ride, merchant_key: shop a, city_key: city a, ordered_at_local: "2024-03-01 22:15:00"}
+          - {order_id: o2, service: eats, merchant_key: shop a, city_key: city a, ordered_at_local: "2024-03-01 03:59:00"}
+          - {order_id: o3, service: glovo, merchant_key: null, city_key: null, ordered_at_local: "2024-03-01 04:00:00"}
+    expect:
+      rows:
+        - {order_id: o1, merchant_id: null, city_id: ecc74333257191bfd83bb7e4714ee187, order_hour_local: 22}
+        - {order_id: o2, merchant_id: bd35a9c9512bc449e7bf8a8644436515, city_id: ecc74333257191bfd83bb7e4714ee187, order_hour_local: 3}
+        - {order_id: o3, merchant_id: null, city_id: null, order_hour_local: 4}
+
+  - name: item_spend_needs_lines_that_add_up
+    description: >
+      A line keeps its spend when the flag is true or null (not checked).
+      It loses its spend only when the flag is false (#93).
+    model: fct_order_items
+    given:
+      - input: ref('int_line_items__flagged')
+        rows:
+          - {order_id: o1, line_number: 1, line_total_ngn: 100, line_items_match_subtotal: true}
+          - {order_id: o2, line_number: 1, line_total_ngn: 200, line_items_match_subtotal: false}
+          - {order_id: o3, line_number: 1, line_total_ngn: 300, line_items_match_subtotal: null}
+      - input: ref('fct_orders')
+        rows:
+          - {order_id: o1}
+          - {order_id: o2}
+          - {order_id: o3}
+    expect:
+      rows:
+        - {order_id: o1, line_total_ngn: 100, item_spend_ngn: 100}
+        - {order_id: o2, line_total_ngn: 200, item_spend_ngn: null}
+        - {order_id: o3, line_total_ngn: 300, item_spend_ngn: 300}

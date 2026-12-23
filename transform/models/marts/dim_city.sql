@@ -16,14 +16,49 @@ city_receipts as (
     where city_key is not null
 ),
 
-cities as (
+spelling_counts as (
     select
         city_key,
-        -- The most common spelling is the display name.
-        mode(city_name) as city_name,
-        mode(currency) as main_currency
+        city_name,
+        count(*) as receipt_count
     from city_receipts
+    group by city_key, city_name
+),
+
+currency_counts as (
+    select
+        city_key,
+        currency,
+        count(*) as receipt_count
+    from city_receipts
+    group by city_key, currency
+),
+
+-- The most common value wins. A fixed tie-break keeps rebuilds stable.
+display_names as (
+    select
+        city_key,
+        first(city_name order by receipt_count desc, city_name asc) as city_name
+    from spelling_counts
     group by city_key
+),
+
+main_currencies as (
+    select
+        city_key,
+        first(currency order by receipt_count desc, currency asc) as main_currency
+    from currency_counts
+    group by city_key
+),
+
+cities as (
+    select
+        display_names.city_key,
+        display_names.city_name,
+        main_currencies.main_currency
+    from display_names
+    inner join main_currencies
+        on display_names.city_key = main_currencies.city_key
 ),
 
 final as (

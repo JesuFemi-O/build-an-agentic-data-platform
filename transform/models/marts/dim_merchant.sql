@@ -16,14 +16,25 @@ merchant_receipts as (
     where service != 'ride' and merchant_key is not null
 ),
 
+spelling_counts as (
+    select
+        service,
+        merchant_key,
+        city_key,
+        merchant_name,
+        count(*) as receipt_count
+    from merchant_receipts
+    group by service, merchant_key, city_key, merchant_name
+),
+
 merchants as (
     select
         service,
         merchant_key,
         city_key,
-        -- The most common spelling is the display name.
-        mode(merchant_name) as merchant_name
-    from merchant_receipts
+        -- The most common spelling wins. A fixed tie-break keeps rebuilds stable.
+        first(merchant_name order by receipt_count desc, merchant_name asc) as merchant_name
+    from spelling_counts
     group by service, merchant_key, city_key
 ),
 
