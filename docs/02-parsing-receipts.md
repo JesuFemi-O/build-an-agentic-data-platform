@@ -41,7 +41,7 @@ Both main tables use the `replace` write disposition. M1 explained dispositions:
 
 The source never names a destination. The factory passes it a **dataset**, which is the `inbox` dataset on the destination of this run. The registry entry has `reads="inbox"` for this. The source selects six columns (`inbox_id`, `message_id`, `sender_group`, `subject`, `date`, `text_html`) and reads them in chunks of 500. It has no profiles and ignores `--since`. Each run parses all emails.
 
-If `inbox.emails` does not exist, the source stops and says `Run adp run inbox first.`
+If `inbox.emails` does not exist, the source stops with an error. The error ends with "Run `adp run inbox` first."
 
 ## 2. The parser contract
 
@@ -63,9 +63,9 @@ return None  # this is another template, ask the next parser
 raise ParseError("no_total")  # right template, but a field is missing
 ```
 
-`None` means "not mine". `ParseError(reason)` means "mine, but broken". The reason is a short code, such as `no_total`. It never holds email text, so a failure row is safe to read and share.
+`None` means "not mine". `ParseError(reason)` means "mine, but broken". The one exception is the reason `skipped`: it means "this is not a receipt". The reason is a short code, such as `no_total`. It never holds email text, so a failure row is safe to read and share.
 
-A parser that raises any other exception is a bug. The source catches it, logs the exception type only and records the reason `error`. One bad parser never stops the run.
+A parser that raises any other exception is a bug. The router catches it, logs the parser name and the exception type, and records the reason `error`. One bad parser never stops the run.
 
 ### Routing by sender group
 
@@ -81,7 +81,7 @@ The router never drops a row. Each email becomes a receipt row or a failure row.
 
 ### Skipped mail and the subject filter
 
-Not every email is a receipt. Glovo also sends promos. The reason `skipped` marks mail that is not a receipt. Skipped mail goes to `parse_failures` so nothing vanishes, but it does not count against the parse rate.
+Not every email is a receipt. Glovo also sends promos. The reason `skipped` marks mail that is not a receipt. It has three sources: the `unmatched` group, the subject filter below, and parsers that raise `ParseError("skipped")` when they know the mail is not a receipt. Three parsers do this: `glovo.parse_cancelled` (a cancelled or refunded order), `glovo.skip_non_receipt` (Glovo mail with no total and no amount) and `uber.parse_other` (Uber mail with no `Total` label). Skipped mail goes to `parse_failures` so nothing vanishes, but it does not count against the parse rate.
 
 For Glovo, the router uses a second filter, the subject. `RECEIPT_SUBJECTS` in `glovo.py` lists patterns such as `receipt`, `refund` and `cancel`. The rule has an order:
 
@@ -103,11 +103,13 @@ items + fees = total
 
 The Glovo parser does this check. It reads the line items, then every fee row before the total (delivery, service and so on). If the sums differ, it raises `ParseError("total_mismatch")`. A receipt with wrong numbers becomes a visible failure instead of a bad row.
 
-Some Glovo layouts show a **Products** subtotal. When it exists, the check uses the subtotal plus fees. That is the number the page itself printed, so it is a stronger reference than our own sum of lines. Then the receipt gets a column `line_items_match`:
+Some Glovo layouts show a **Products** subtotal. When it exists, the check uses the subtotal plus fees. That is the number the page itself printed, so it is a stronger reference than our own sum of lines. Every Glovo receipt gets a column `line_items_match`:
 
-- `True`: the lines also add up.
-- `False`: the subtotal check passed, but the lines we read do not add up. Keep the receipt and let dbt flag it.
-- `None`: the parser does not run this check.
+- `True`: the lines plus the fees equal the total.
+- `False`: a subtotal exists and the subtotal check passed, but the lines we read do not add up. Keep the receipt and let dbt flag it.
+- `None`: the parser does not run this check. This is the case for every Uber receipt.
+
+Without a subtotal, the check uses the line totals. It either passes, so the value is `True`, or it raises `total_mismatch`.
 
 ### Removed and discounted items
 
@@ -133,7 +135,7 @@ The first plan was to redact each sample by hand. That is slow, and a human can 
 How it works:
 
 1. `export_samples` writes chosen emails as HTML files into `data/redact/`.
-2. The masker finds the **template words** of the sender group: words made of letters only that appear in at least 5% of that group's emails (and at least three emails). Labels such as `Total` are template words. A name is not.
+2. The masker finds the **template words** of the sender group: words made of letters only. A word must appear in at least 5% of the group's emails, and in at least three emails. Labels such as `Total` are template words. A name is not.
 3. Every other word keeps only its shape. URLs, email addresses, phone numbers and long digit runs are always masked.
 4. The result goes to `data/masked/`. Git ignores both folders.
 
@@ -187,18 +189,20 @@ group by reason;
 Now get the message ID of one failure:
 
 ```sql
-select f.message_id
+select f.message_id, e.date
 from receipts.parse_failures f
 join inbox.emails e
   on e.inbox_id = f.inbox_id and e.message_id = f.message_id
 where f.reason = 'unknown_layout';
 ```
 
-Paste the ID into the Gmail search box with the `rfc822msgid:` operator. Use the ID exactly as it appears, with no angle brackets:
+Paste the ID into the Gmail search box with the `rfc822msgid:` operator. The stored ID is lowercase and has no angle brackets. Gmail search is usually not case-sensitive, but try it and see. Use a fake ID like this one as the shape:
 
 ```text
-rfc822msgid:<message_id>
+rfc822msgid:abc123@example.com
 ```
+
+An email with no Message-ID header gets an ID that starts with `sha256:`, followed by a hash. Gmail cannot find that ID. For those emails, search by the `date` column from the query instead, for example `after:2026/01/01 before:2026/01/03`.
 
 Gmail shows the email. Do not paste its content into an issue or a PR. Describe the layout in words, then build a masked sample as in section 4.
 
@@ -214,4 +218,4 @@ Gmail shows the email. Do not paste its content into an issue or a PR. Describe 
 
 1. Run `uv run adp run receipts --dest raw_dev` twice. Check that the counts in the summary line stay the same.
 2. Query `receipts.parsed_receipts` and count rows by `ordered_at_source`. How many receipts use the email header date?
-3. Pick one failure that is not `skipped`. Find it in Gmail with `rfc822msgid:`. Write one sentence about why no parser claims it, with no email text in it.
+3. Pick one failure that is not `skipped`. Find it in Gmail with `rfc822msgid:`. Write one sentence about why it failed, with no email text in it.
