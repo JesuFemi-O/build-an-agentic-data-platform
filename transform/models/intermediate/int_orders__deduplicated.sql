@@ -2,7 +2,8 @@
 -- drops the extra email and keeps one row per order:
 --   * Glovo 2023: a `glovo-confirmed-2023` row goes when a `glovo-receipt-2023`
 --     row has the same inbox, merchant, amount and currency, and an order time
---     within 3 hours. A confirmation with no receipt stays.
+--     within 3 hours. The match is one to one, and a null merchant never
+--     matches. A confirmation with no receipt stays.
 --   * Uber: rows with the same inbox, service and exact order time are one
 --     trip. The latest email by `sent_at` stays, then the lowest `message_id`.
 -- No rule joins orders across inboxes.
@@ -16,42 +17,45 @@ emails as (
     select * from {{ ref('stg_inbox__emails') }}
 ),
 
-glovo_confirmations as (
-    select * from receipts
-    where parser_version = 'glovo-confirmed-2023'
+glovo_pairs as (
+    select
+        confirmations.inbox_id,
+        confirmations.message_id as dropped_message_id,
+        receipts_2023.message_id as kept_message_id,
+        abs(
+            epoch(confirmations.ordered_at_utc)
+            - epoch(receipts_2023.ordered_at_utc)
+        ) as gap_seconds
+    from receipts as confirmations
+    inner join receipts as receipts_2023
+        on
+            confirmations.inbox_id = receipts_2023.inbox_id
+            and confirmations.merchant_key = receipts_2023.merchant_key
+            and confirmations.amount = receipts_2023.amount
+            and confirmations.currency = receipts_2023.currency
+    where
+        confirmations.parser_version = 'glovo-confirmed-2023'
+        and receipts_2023.parser_version = 'glovo-receipt-2023'
 ),
 
-glovo_receipts as (
-    select * from receipts
-    where parser_version = 'glovo-receipt-2023'
-),
-
--- Each matched confirmation points at the nearest receipt.
+-- One to one: a pair stays only when each side is the nearest match of the
+-- other. So two confirmations never drop against one receipt.
 glovo_duplicates as (
     select
-        glovo_confirmations.inbox_id,
-        glovo_confirmations.message_id as dropped_message_id,
-        glovo_receipts.message_id as kept_message_id
-    from glovo_confirmations
-    inner join glovo_receipts
-        on
-            glovo_confirmations.inbox_id = glovo_receipts.inbox_id
-            and glovo_confirmations.merchant_key = glovo_receipts.merchant_key
-            and glovo_confirmations.amount = glovo_receipts.amount
-            and glovo_confirmations.currency = glovo_receipts.currency
-            and abs(
-                epoch(glovo_confirmations.ordered_at_utc)
-                - epoch(glovo_receipts.ordered_at_utc)
-            ) <= 3 * 60 * 60
-    qualify row_number() over (
-        partition by glovo_confirmations.inbox_id, glovo_confirmations.message_id
-        order by
-            abs(
-                epoch(glovo_confirmations.ordered_at_utc)
-                - epoch(glovo_receipts.ordered_at_utc)
-            ) asc,
-            glovo_receipts.message_id asc
-    ) = 1
+        inbox_id,
+        dropped_message_id,
+        kept_message_id
+    from glovo_pairs
+    where gap_seconds <= 3 * 60 * 60
+    qualify
+        row_number() over (
+            partition by inbox_id, dropped_message_id
+            order by gap_seconds asc, kept_message_id asc
+        ) = 1
+        and row_number() over (
+            partition by inbox_id, kept_message_id
+            order by gap_seconds asc, dropped_message_id asc
+        ) = 1
 ),
 
 uber_receipts as (

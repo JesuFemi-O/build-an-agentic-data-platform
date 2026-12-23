@@ -4,7 +4,7 @@ sources:
   - name: fx_rates
     description: >
       Daily rates to NGN (ADR 0031). `rate` is NGN per one unit of `base`.
-      Both tables always exist: the source creates them with no rows.
+      `manual_rates` always exists, also with no rows. `rates` exists after the first `adp run fx_rates` that loads rows.
     database: raw
     schema: fx_rates
     tables:

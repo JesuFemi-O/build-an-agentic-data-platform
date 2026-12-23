@@ -5,7 +5,9 @@ models:
     description: >
       Parsed receipts with each order counted once (#86). A Glovo 2023
       confirmation goes when a Glovo 2023 receipt has the same inbox, merchant,
-      amount and currency, and an order time within 3 hours. Uber rows with the
+      amount and currency, and an order time within 3 hours. The match is one
+      to one: a pair goes only when each side is the nearest match of the
+      other. A null merchant never matches. Uber rows with the
       same inbox, service and exact order time are one trip: the latest email
       by `sent_at` stays, then the lowest `message_id`. No rule joins orders
       across inboxes.

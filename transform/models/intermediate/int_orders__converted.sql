@@ -15,7 +15,8 @@ rates as (
 
 paid as (
     select
-        *,
+        order_id,
+        order_date,
         coalesce(charged_amount, amount) as paid_amount,
         coalesce(charged_currency, currency) as paid_currency
     from orders
@@ -37,7 +38,9 @@ foreign_rates as (
 
 with_rates as (
     select
-        paid.*,
+        paid.order_id,
+        paid.paid_amount,
+        paid.paid_currency,
         case
             when paid.paid_currency = 'NGN' then 1.0
             else foreign_rates.rate
@@ -57,29 +60,31 @@ with_rates as (
 
 final as (
     select
-        order_id,
-        inbox_id,
-        message_id,
-        service,
-        ordered_at_utc,
-        ordered_at_local,
-        order_date,
-        merchant_key,
-        city_key,
-        amount,
-        currency,
-        charged_amount,
-        charged_currency,
-        is_date_from_header,
-        line_items_match_subtotal,
-        duplicate_count,
-        paid_amount,
-        paid_currency,
-        fx_rate,
-        fx_rate_date,
-        fx_source,
-        round(paid_amount * fx_rate, 2) as amount_ngn
-    from with_rates
+        orders.order_id,
+        orders.inbox_id,
+        orders.message_id,
+        orders.service,
+        orders.ordered_at_utc,
+        orders.ordered_at_local,
+        orders.order_date,
+        orders.merchant_key,
+        orders.city_key,
+        orders.amount,
+        orders.currency,
+        orders.charged_amount,
+        orders.charged_currency,
+        orders.is_date_from_header,
+        orders.line_items_match_subtotal,
+        orders.duplicate_count,
+        with_rates.paid_amount,
+        with_rates.paid_currency,
+        with_rates.fx_rate,
+        with_rates.fx_rate_date,
+        with_rates.fx_source,
+        round(with_rates.paid_amount * with_rates.fx_rate, 2) as amount_ngn
+    from orders
+    inner join with_rates
+        on orders.order_id = with_rates.order_id
 )
 
 select * from final
