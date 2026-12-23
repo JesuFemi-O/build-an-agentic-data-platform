@@ -23,7 +23,15 @@ from ingestion.parsers import Parser, parse_email
 from ingestion.sources.receipts.tally import Tally
 
 EMAILS = "emails"
-READ_COLUMNS = ("inbox_id", "message_id", "sender_group", "subject", "text_html")
+# `date` is the email Date header. Routing passes it to parsers as `sent_at`.
+READ_COLUMNS = (
+    "inbox_id",
+    "message_id",
+    "sender_group",
+    "subject",
+    "date",
+    "text_html",
+)
 RECEIPTS = "parsed_receipts"
 FAILURES = "parse_failures"
 KEY = ("inbox_id", "message_id")
@@ -52,6 +60,8 @@ RECEIPT_COLUMNS = _columns(
     parser_version="text",
     charged_amount="decimal",
     charged_currency="text",
+    ordered_at_source="text",
+    line_items_match="bool",
 )
 FAILURE_COLUMNS = _columns(
     inbox_id="text",
