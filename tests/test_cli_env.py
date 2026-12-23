@@ -70,6 +70,11 @@ def _run_inbox(monkeypatch, tmp_path, config: str, *options: str):
         raise OSError("no network in tests")
 
     monkeypatch.setattr(imap, "login", no_network)
+    # The developer's shell may set these. They would override the test config.
+    monkeypatch.delenv("SOURCES__INBOX__PROFILES", raising=False)
+    for section in ("", "PERSONAL__", "WORK__"):
+        for key in ("EMAIL_ACCOUNT", "PASSWORD"):
+            monkeypatch.delenv(f"SOURCES__INBOX__{section}{key}", raising=False)
     monkeypatch.setattr("tests.conftest.BASE", config)
     monkeypatch.setattr(ledger, "ROOT", tmp_path)
     monkeypatch.setenv("DLT_DATA_DIR", str(tmp_path / "dlt_data"))
