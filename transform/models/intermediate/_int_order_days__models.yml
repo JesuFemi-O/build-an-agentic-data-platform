@@ -1,0 +1,47 @@
+version: 2
+
+models:
+  - name: int_order_days__streaked
+    description: >
+      Runs of consecutive local days with at least one order. The longest
+      streak in `mart_wrapped` reads it. A streak that crosses New Year
+      counts as two.
+      Grain: one row per streak of order days in one year.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [year, first_day]
+    columns:
+      - name: year
+        description: The calendar year of the streak.
+        data_tests:
+          - not_null
+      - name: first_day
+        description: The first local day of the streak.
+        data_tests:
+          - not_null
+      - name: last_day
+        description: The last local day of the streak.
+      - name: streak_days
+        description: The number of days in the streak, from 1.
+
+unit_tests:
+  - name: consecutive_order_days_form_one_streak
+    description: Two orders on one day count once, a gap ends a streak, and New Year splits one.
+    model: int_order_days__streaked
+    given:
+      - input: ref('int_orders__converted')
+        rows:
+          - {order_id: o1, order_date: "2024-03-01"}
+          - {order_id: o2, order_date: "2024-03-02"}
+          - {order_id: o3, order_date: "2024-03-02"}
+          - {order_id: o4, order_date: "2024-03-03"}
+          - {order_id: o5, order_date: "2024-03-05"}
+          - {order_id: o6, order_date: "2024-12-31"}
+          - {order_id: o7, order_date: "2025-01-01"}
+    expect:
+      rows:
+        - {year: 2024, first_day: "2024-03-01", last_day: "2024-03-03", streak_days: 3}
+        - {year: 2024, first_day: "2024-03-05", last_day: "2024-03-05", streak_days: 1}
+        - {year: 2024, first_day: "2024-12-31", last_day: "2024-12-31", streak_days: 1}
+        - {year: 2025, first_day: "2025-01-01", last_day: "2025-01-01", streak_days: 1}
