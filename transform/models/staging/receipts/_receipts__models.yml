@@ -1,0 +1,149 @@
+version: 2
+
+models:
+  - name: stg_receipts__parsed_receipts
+    description: >
+      Parsed receipts, typed and cleaned. One email is one row here, not one
+      order: deduplication happens in intermediate (ADR 0010).
+      Grain: one row per parsed receipt email.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [inbox_id, message_id]
+    columns:
+      - name: inbox_id
+        description: The inbox alias, for example `personal`. Not an address.
+        data_tests:
+          - not_null
+      - name: message_id
+        description: The `Message-ID` header. It can hold host names, so it stops in intermediate.
+        data_tests:
+          - not_null
+      - name: service
+        description: "`ride` (Uber), `eats` (Uber Eats) or `glovo`."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ride, eats, glovo]
+      - name: parser_version
+        description: The parser template that made this row, for example `glovo-receipt-2023`.
+      - name: ordered_at_utc
+        description: The order time as an instant (timestamptz).
+        data_tests:
+          - not_null
+      - name: amount
+        description: The total that the receipt shows, in `currency`.
+        data_tests:
+          - not_null
+      - name: currency
+        description: The ISO 4217 code that the receipt shows.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [NGN, CAD, GBP, MXN, USD]
+      - name: charged_amount
+        description: The amount charged to the card, when it differs from the fare. Often null.
+      - name: charged_currency
+        description: The currency of `charged_amount`.
+      - name: merchant_name
+        description: The restaurant or shop as written. Null for rides.
+      - name: city_name
+        description: The pickup or delivery city as written (ADR 0012). Can be null.
+      - name: ordered_at_source
+        description: "`body` when the date came from the HTML, `email_header` when it came from the email `Date` header (ADR 0032)."
+      - name: is_date_from_header
+        description: True when `ordered_at` is the email send time, not the order time.
+      - name: line_items_match
+        description: True when the line totals add up to the total, false when they do not, null when the parser does not check (ADR 0032).
+      - name: time_zone
+        description: The local zone for `currency`, from the `currency_time_zones` seed.
+        data_tests:
+          - not_null
+      - name: ordered_at_local
+        description: The order time in `time_zone`, as a timestamp without a zone.
+      - name: merchant_key
+        description: The merchant name in lower case with single spaces. Groups spellings.
+      - name: city_key
+        description: The city name in lower case with single spaces.
+      - name: order_date
+        description: The local order date.
+      - name: order_hour_local
+        description: The local hour of the order, 0 to 23.
+
+  - name: stg_receipts__line_items
+    description: >
+      Lines of parsed receipts, with the business key of the receipt.
+      Grain: one row per line on a parsed receipt.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [inbox_id, message_id, line_number]
+    columns:
+      - name: inbox_id
+        description: The inbox alias of the receipt.
+        data_tests:
+          - not_null
+      - name: message_id
+        description: The `Message-ID` of the receipt email.
+        data_tests:
+          - not_null
+      - name: line_number
+        description: The position of the line on the receipt, from 1.
+        data_tests:
+          - not_null
+      - name: item_name
+        description: The item as the receipt shows it.
+      - name: quantity
+        description: The number of units.
+      - name: line_total
+        description: The line total in the receipt currency, as the receipt shows it.
+      - name: unit_price
+        description: "`line_total` divided by `quantity`."
+
+  - name: stg_receipts__parse_failures
+    description: >
+      Emails that did not parse into a receipt, with the reason.
+      Grain: one row per email that did not parse.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [inbox_id, message_id]
+    columns:
+      - name: inbox_id
+        description: The inbox alias.
+        data_tests:
+          - not_null
+      - name: message_id
+        description: The `Message-ID` header.
+        data_tests:
+          - not_null
+      - name: sender_group
+        description: The sender group from the inbox config, for example `uber`.
+      - name: reason
+        description: Why the email did not parse, for example `skipped` or `unknown_layout`.
+        data_tests:
+          - not_null
+      - name: is_skipped
+        description: True when the email is not a receipt. The parse rate leaves these out.
+      - name: parsed_at
+        description: When the parser ran.
+
+unit_tests:
+  - name: receipts_get_the_local_date_and_hour
+    description: 23:30 UTC is 00:30 the next day in Lagos. The UTC date would be wrong.
+    model: stg_receipts__parsed_receipts
+    given:
+      - input: source('receipts', 'parsed_receipts')
+        rows:
+          - {inbox_id: a, message_id: m1, currency: ngn, ordered_at: "2024-03-01 23:30:00+00", merchant: "  Big   Shop ", ordered_at_source: email_header}
+          - {inbox_id: a, message_id: m2, currency: CAD, ordered_at: "2024-03-02 03:00:00+00", city: " Toronto "}
+      - input: ref('currency_time_zones')
+        rows:
+          - {currency: NGN, time_zone: Africa/Lagos}
+          - {currency: CAD, time_zone: America/Toronto}
+    expect:
+      rows:
+        - {message_id: m1, currency: NGN, order_date: "2024-03-02", order_hour_local: 0, merchant_key: big shop, city_key: null, is_date_from_header: true}
+        - {message_id: m2, currency: CAD, order_date: "2024-03-01", order_hour_local: 22, merchant_key: null, city_key: toronto, is_date_from_header: false}
