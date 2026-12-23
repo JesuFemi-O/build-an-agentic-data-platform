@@ -18,6 +18,8 @@
       "Read(~/.config/adp/**)",
       "Bash(source *.env.prod*)",
       "Bash(. *.env.prod*)",
+      "Bash(source *.config/adp*)",
+      "Bash(. *.config/adp*)",
       "Bash(make prod-*)",
       "Bash(* --dest raw_prod*)",
       "Bash(* --dest=raw_prod*)",

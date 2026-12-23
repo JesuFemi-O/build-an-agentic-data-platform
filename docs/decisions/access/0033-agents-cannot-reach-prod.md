@@ -31,12 +31,13 @@ This replaces the prod guardrail in ADR 0025.
 ## Consequences
 
 - Deny rules are not a security boundary. `bash -c '...'`, `make -C . prod-load` or a script gets past them.
-- A `Read` deny rule stops the file tools and simple reads such as `cat`. A Python script that an agent runs can still read any file, also outside the repo. A password manager or a sandbox closes that gap.
-- If the human exports the write token in a shell that starts an agent, no layer stops a prod run.
+- A `Read` deny rule stops the file tools and `cat`. A script that an agent runs can read any file. A password manager or a sandbox closes that gap.
+- If the human exports the write token in a shell that starts an agent, no layer stops a prod run. Follow-up #138 adds a `SessionStart` hook that warns when the token is set.
+- A MotherDuck login in an MCP connector or the `motherduck` CLI is a second credential. Do not give agents a write-capable MotherDuck connector here.
 
 ## Alternatives considered
 
-- Keep the rule in `AGENTS.md` only: an agent can still break it by mistake.
+- Keep the rule in `AGENTS.md` only: an agent can break it by mistake.
 - A gitignored `.env.prod` in the repo: a script that an agent runs can read it.
 - A PreToolUse hook that checks each command: more code to keep, and it has the same text-match limits.
-- The Claude Code sandbox for all agent shells: stronger, but it needs more set-up for uv, dbt and network access. We can add it later.
+- The Claude Code sandbox for agent shells: stronger, but it needs set-up for uv, dbt and network access. We can add it later.
