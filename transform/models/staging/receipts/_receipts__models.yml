@@ -42,7 +42,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: [NGN, CAD, GBP, MXN, USD]
+                values: [NGN, CAD, GBP, MXN]
       - name: charged_amount
         description: The amount charged to the card, when it differs from the fare. Often null.
       - name: charged_currency
@@ -56,7 +56,7 @@ models:
       - name: is_date_from_header
         description: True when `ordered_at` is the email send time, not the order time.
       - name: line_items_match
-        description: True when the line totals add up to the total, false when they do not, null when the parser does not check (ADR 0032).
+        description: True when the line totals plus the fees equal `amount`, false when they do not, null when the parser does not check (ADR 0032).
       - name: time_zone
         description: The local zone for `currency`, from the `currency_time_zones` seed.
         data_tests:
@@ -147,3 +147,25 @@ unit_tests:
       rows:
         - {message_id: m1, currency: NGN, order_date: "2024-03-02", order_hour_local: 0, merchant_key: big shop, city_key: null, is_date_from_header: true}
         - {message_id: m2, currency: CAD, order_date: "2024-03-01", order_hour_local: 22, merchant_key: null, city_key: toronto, is_date_from_header: false}
+
+  - name: lines_get_the_key_of_their_receipt
+    description: >
+      Each line joins its receipt on `_dlt_parent_id = _dlt_id`. `line_number`
+      starts at 1, and `unit_price` is null when `quantity` is 0.
+    model: stg_receipts__line_items
+    given:
+      - input: source('receipts', 'parsed_receipts__line_items')
+        rows:
+          - {_dlt_parent_id: p1, _dlt_list_idx: 0, name: " Item A ", quantity: 2, total: 10}
+          - {_dlt_parent_id: p1, _dlt_list_idx: 1, name: Item B, quantity: 0, total: 5}
+          - {_dlt_parent_id: p2, _dlt_list_idx: 0, name: Item C, quantity: 1, total: 7}
+          - {_dlt_parent_id: p9, _dlt_list_idx: 0, name: Item D, quantity: 1, total: 3}
+      - input: source('receipts', 'parsed_receipts')
+        rows:
+          - {inbox_id: a, message_id: m1, _dlt_id: p1}
+          - {inbox_id: b, message_id: m2, _dlt_id: p2}
+    expect:
+      rows:
+        - {inbox_id: a, message_id: m1, line_number: 1, item_name: Item A, unit_price: 5}
+        - {inbox_id: a, message_id: m1, line_number: 2, item_name: Item B, unit_price: null}
+        - {inbox_id: b, message_id: m2, line_number: 1, item_name: Item C, unit_price: 7}

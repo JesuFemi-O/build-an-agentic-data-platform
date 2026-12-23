@@ -25,5 +25,7 @@ analytics:
       settings:
         TimeZone: UTC
         motherduck_token: "{{ env_var('MOTHERDUCK_TOKEN') }}"
+      # MotherDuck has no read-only attach, so dbt could write to `md:raw` here.
+      # The guard in prod is the grants in `warehouse/`: only dlt writes `raw`.
       attach:
         - path: "md:raw"
