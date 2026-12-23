@@ -244,9 +244,9 @@ We use a **star schema**: a few *fact* tables (things that happened, with number
 | `dim_merchant` | one restaurant or shop in one city on one service | `merchant_id`, `merchant_name`, `city_id` (no `cuisine` yet: no data gives it) |
 | `dim_city` | one city | `city_id`, `city_name`, `country_guess` (from the currency) |
 | `dim_date` | one calendar day | `date_day`, `day_name`, `is_weekend`, `month`, `year` |
-| `mart_wrapped_<year>` | one row per metric | top merchant, total spent, longest streak, late-night orders, … |
+| `mart_wrapped` | one row per year, metric and rank | top merchant, total spent, longest streak, late-night orders, … |
 
-The Wrapped mart is deliberately simple: a tall table of `metric_name, metric_value, rank, detail`, so the video, the Dive, and the app all read the same numbers.
+The Wrapped mart is deliberately simple: a tall table of `year, metric_name, metric_value, rank, detail`, so the video, the Dive, and the app all read the same numbers.
 
 ### 6.2 Tests that pay for themselves
 
@@ -506,7 +506,7 @@ Each milestone ends with something you can show, a teaching note in `docs/`, and
 | M0 | **Foundations**: uv project, ruff, pytest, Makefile, Dockerfile, CI skeleton (lint + tests), `.env.example`, MotherDuck account and 2 service accounts, Gmail app passwords | `make check` passes locally and in CI, `.gitignore` blocks secrets [C14] | 1h |
 | M1 | **Pipeline framework + inbox source**: registry, named destinations, factory with derived pipeline names, Typer CLI, run ledger; inbox source reworked per D14, one profile per inbox, incremental + `--since` backfill | `dp run inbox --profile all --dest raw_dev` loads every Uber and Glovo email; a second run loads only new ones; `dp runs` shows both; a small CSV loads through the same CLI with the core `filesystem` source, proving the source contract [C1, C2, C13, C15] | 2.5h |
 | M2 | **Parsers + FX**: pure parser per template, fixtures, `parsed_receipts` transformer, parser failure table, sender-to-parser routing; `fx_rates` loaded | 95%+ of emails parse, failures listed, adding a sender is one module + one line [C6, C15] | 2h |
-| M3 | **Model**: dbt staging, intermediate (dedupe, FX), marts, tests, unit tests in CI, source freshness, docs | `dbt build` green on dev, `mart_wrapped_<year>` has real numbers, rebuilding from raw needs no re-ingest [C3, C5, C6] | 2h |
+| M3 | **Model**: dbt staging, intermediate (dedupe, FX), marts, tests, unit tests in CI, source freshness, docs | `dbt build` green on dev, `mart_wrapped` has real numbers for each year, rebuilding from raw needs no re-ingest [C3, C5, C6] | 2h |
 | M4 | **Prod + access**: `raw` and `analytics` on MotherDuck owned by `svc_pipeline`; restricted share of `marts.*` granted to `svc_reader`; SQL in `warehouse/` | Same commands with `--dest raw_prod` / `--target prod`; `svc_reader` reads marts and can't see `raw` [C4, C7, C8] | 1h |
 | M5 | **Dive as code**: Blueprints layout, first Dive, PR preview, merge to prod | A PR shows a preview link, merging updates the Dive [C9] | 1.5h |
 | M6 | **Agents + schedule**: MCP with the reader token, GitHub Actions cron running `dp run` + `dbt build` against prod, one Flight run on demand | An agent answers "what was my top restaurant in 2026?" from marts only; the data refreshes daily with the laptop closed [C10, C11, C12] | 1h |
