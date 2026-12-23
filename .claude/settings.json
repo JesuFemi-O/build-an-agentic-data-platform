@@ -11,5 +11,19 @@
   "enabledPlugins": {
     "dbt@dbt-agent-marketplace": true,
     "motherduck-skills@motherduck-skills": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(./.env.prod)",
+      "Read(**/.env.prod)",
+      "Bash(source *.env.prod*)",
+      "Bash(. *.env.prod*)",
+      "Bash(make prod-*)",
+      "Bash(* --dest raw_prod*)",
+      "Bash(* --dest=raw_prod*)",
+      "Bash(* --target prod*)",
+      "Bash(* --target=prod*)",
+      "Bash(* -t prod*)"
+    ]
   }
 }

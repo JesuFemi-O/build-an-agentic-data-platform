@@ -12,6 +12,7 @@ A public, teachable data platform built from Uber and Glovo receipt emails: **dl
 2. **Never paste raw email bodies, addresses, names or phone numbers into chat, commits, PRs, docs or fixtures.** Raw emails stay in the `raw` database. Test fixtures are hand-redacted.
 3. **Read-only by default.** Use the read-only MCP servers for exploration. Only use write access when the task is a write, and say so.
 4. **Never touch prod (`--dest raw_prod`, `--target prod`, MotherDuck shares or grants) unless the task explicitly says prod.**
+   This is a control, not only a rule ([ADR 0033](docs/decisions/access/0033-agents-cannot-reach-prod.md)). Prod tokens live in `.env.prod`, which only a human loads. `.claude/settings.json` denies agents that file, `make prod-*`, `--dest raw_prod` and `--target prod`. Never try to get past a deny rule.
 5. **Run `make check` before saying a task is done** (once it exists, from M0). Report failures honestly.
 
 ## Layout

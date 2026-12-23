@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MUST_IGNORE = [
     ".env",
     ".env.local",
+    ".env.prod",
     ".dlt/secrets.toml",
     "x.secrets.toml",
     "data/x",
@@ -26,6 +27,7 @@ MUST_IGNORE = [
 
 MUST_TRACK = [
     ".env.example",
+    ".env.prod.example",
     "tests/fixtures/a.eml",
 ]
 
