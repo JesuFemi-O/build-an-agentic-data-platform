@@ -6,9 +6,11 @@ only. Both lay out a line item as a row of three cells (quantity, name, line
 total) and a fee or total as a row of two cells (label, amount). The parsers
 find rows by that shape and by labels, never by personal text.
 
-Fees are not part of a `Receipt`. A parser reads them only to check that the
-line items plus the fees equal the total, so a misread row is a failure, not
-a wrong amount.
+Fees are not part of a `Receipt`. A parser reads them only to check the total.
+When the 2024 layout has a "Products" subtotal, the check is subtotal plus fees,
+and the line items are kept as shown even if they disagree (issue #93 flags
+those in dbt). Otherwise the check is line totals plus fees, so a misread row
+is a failure, not a wrong amount. The 2023 "Supplied" row is not used.
 
 A discounted line shows the paid line total and then the original price in a
 `product__original-price` cell. The parsers read the paid line total only.
