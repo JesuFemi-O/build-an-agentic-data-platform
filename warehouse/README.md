@@ -39,20 +39,27 @@ Tests replace the DuckDB connection, so CI never connects to MotherDuck.
 
 ## First prod run
 
-The `make prod-*` targets load the tokens from `.env.prod`, a gitignored file in the repo root. They never read `.env`. They set the `raw_prod` database to `raw`. dbt `--target prod` builds `analytics` and reads `raw` (`transform/profiles.yml`).
+The `make prod-*` targets read the tokens from the environment only. They never load a file, so the tokens stay outside the repo. Each target stops with a short message if its token is not set. The targets set the `raw_prod` database to `raw`. dbt `--target prod` reads `raw` and builds `analytics` and `marts` (`transform/profiles.yml`).
 
 1. In MotherDuck, create the service accounts `svc_pipeline` and `svc_reader`.
 2. Create a read/write token for `svc_pipeline` and a read scaling token for `svc_reader`.
-3. Put them in `.env.prod` as `MOTHERDUCK_TOKEN` and `MOTHERDUCK_READ_SCALING_TOKEN`. Copy the variable names from `.env.prod.example`. The inbox passwords stay where they are in dev, in `.dlt/secrets.toml`.
-4. Run `make prod`. It runs these targets in order:
-   - `prod-databases`: creates `raw` and `analytics`. dlt and dbt do not create them.
+3. Put them in a file outside the repo, for example `~/.config/adp/prod.env`, as `MOTHERDUCK_TOKEN=...` and `MOTHERDUCK_READ_SCALING_TOKEN=...`. Give only your user access to it (`chmod 600`).
+4. The inbox passwords stay where they are in dev, in `.dlt/secrets.toml`.
+5. In your own shell, run:
+
+   ```bash
+   set -a; . ~/.config/adp/prod.env; set +a; make prod
+   ```
+
+   `make prod` runs these targets in order:
+   - `prod-databases`: creates `raw`, `analytics` and `marts`. dlt and dbt do not create them.
    - `prod-ingest`: `adp run` for `inbox` (every profile), `receipts` and `fx_rates`, with `--dest raw_prod`.
    - `prod-build`: `dbt build --target prod`.
    - `prod-warehouse`: `apply`. It creates the share and the grant.
    - `prod-check`: `check`.
-5. If `prod-check` cannot attach the share, attach it once as `svc_reader` (see above). Then run `make prod-check` again.
+6. If `prod-check` cannot attach the share, attach it once as `svc_reader` (see above). Then run `make prod-check` again.
 
-Later runs use `make prod` too. Every step can run again. A failed step stops the run. Fix it, then run that target and the targets after it.
+Later runs use the same command. Every step can run again. A failed step stops the run. Fix it, then run that target and the targets after it.
 
 ## MotherDuck docs
 

@@ -13,6 +13,8 @@ STEPS = [
     "ingestion.warehouse apply",
     "ingestion.warehouse check",
 ]
+NEEDS_WRITE = 'test -n "$MOTHERDUCK_TOKEN" ||'
+NEEDS_READ = 'test -n "$MOTHERDUCK_READ_SCALING_TOKEN" ||'
 
 
 def dry_run(target: str) -> list[str]:
@@ -23,20 +25,34 @@ def dry_run(target: str) -> list[str]:
     return [line for line in out.stdout.splitlines() if line.strip()]
 
 
+def prod_steps() -> list[str]:
+    return [line for line in dry_run("prod") if "dbt deps" not in line]
+
+
 def test_prod_runs_the_steps_in_order():
-    lines = [line for line in dry_run("prod") if "dbt deps" not in line]
+    lines = prod_steps()
     assert len(lines) == len(STEPS)
     for line, step in zip(lines, STEPS, strict=True):
         assert line.endswith(step), line
 
 
-def test_every_prod_step_loads_env_prod_and_never_env():
+def test_prod_steps_never_load_a_file():
     for line in dry_run("prod"):
-        if "dbt deps" in line:
-            continue
-        assert '/.env.prod" && set +a' in line
-        assert '/.env"' not in line
-        assert "DESTINATION__RAW_PROD__CREDENTIALS__DATABASE=raw" in line
+        assert ".env" not in line
+        assert "set -a" not in line
+        assert " . " not in line and "source " not in line
+
+
+def test_each_step_stops_first_if_its_token_is_missing():
+    *writers, reader = prod_steps()
+    assert all(line.startswith(NEEDS_WRITE) for line in writers)
+    assert reader.startswith(NEEDS_READ)
+
+
+def test_ingest_loads_the_raw_database():
+    ingest = [line for line in prod_steps() if "--dest raw_prod" in line]
+    assert len(ingest) == 3
+    assert all("DESTINATION__RAW_PROD__CREDENTIALS__DATABASE=raw " in x for x in ingest)
 
 
 def test_each_prod_target_runs_its_own_step():

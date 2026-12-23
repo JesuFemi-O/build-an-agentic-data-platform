@@ -43,11 +43,14 @@ dbt-build:
 	$(DEV_ENV) $(DBT) build
 
 # Prod (ADR 0004, ADR 0011). Only a human runs these, in their own shell.
-# Each recipe loads the prod tokens from .env.prod (gitignored), never from .env.
+# They read the tokens from the environment only and never load a file:
+#   set -a; . ~/.config/adp/prod.env; set +a; make prod
+# NEED_WRITE and NEED_READ stop a recipe with a short message if a token is empty.
+NEED = test -n "$$$(1)" || { echo "set $(1) in your shell: see warehouse/README.md"; exit 1; } &&
+NEED_WRITE = $(call NEED,MOTHERDUCK_TOKEN)
+NEED_READ = $(call NEED,MOTHERDUCK_READ_SCALING_TOKEN)
 # config.toml holds no credentials keys, so the raw_prod database name is set here.
-PROD_ENV_FILE ?= .env.prod
-PROD_ENV = test -f $(PROD_ENV_FILE) || { echo "missing $(PROD_ENV_FILE): see warehouse/README.md"; exit 1; }; \
-	set -a && . "$(abspath $(PROD_ENV_FILE))" && set +a && export DESTINATION__RAW_PROD__CREDENTIALS__DATABASE=raw &&
+RAW_PROD = DESTINATION__RAW_PROD__CREDENTIALS__DATABASE=raw
 WAREHOUSE = uv run python -m ingestion.warehouse
 
 # The steps run in this order, one at a time.
@@ -56,19 +59,19 @@ prod: prod-databases prod-ingest prod-build prod-warehouse prod-check
 
 # dlt and dbt do not create MotherDuck databases, so this runs first.
 prod-databases:
-	$(PROD_ENV) $(WAREHOUSE) apply --only databases
+	$(NEED_WRITE) $(WAREHOUSE) apply --only databases
 
 prod-ingest:
-	$(PROD_ENV) uv run adp run inbox --profile all --dest raw_prod
-	$(PROD_ENV) uv run adp run receipts --dest raw_prod
-	$(PROD_ENV) uv run adp run fx_rates --dest raw_prod
+	$(NEED_WRITE) $(RAW_PROD) uv run adp run inbox --profile all --dest raw_prod
+	$(NEED_WRITE) $(RAW_PROD) uv run adp run receipts --dest raw_prod
+	$(NEED_WRITE) $(RAW_PROD) uv run adp run fx_rates --dest raw_prod
 
 prod-build:
 	$(DBT) deps
-	$(PROD_ENV) $(DBT) build --target prod
+	$(NEED_WRITE) $(DBT) build --target prod
 
 prod-warehouse:
-	$(PROD_ENV) $(WAREHOUSE) apply
+	$(NEED_WRITE) $(WAREHOUSE) apply
 
 prod-check:
-	$(PROD_ENV) $(WAREHOUSE) check
+	$(NEED_READ) $(WAREHOUSE) check
