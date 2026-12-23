@@ -26,10 +26,15 @@ models:
           - not_null
       - name: sent_at
         description: The email `Date` header as an instant. Null when the header does not parse.
+        data_tests:
+          # A warning, not an error: a new header shape shows here first.
+          - not_null:
+              config:
+                severity: warn
 
 unit_tests:
   - name: email_date_headers_parse_to_an_instant
-    description: The header parses with or without a weekday and a trailing comment.
+    description: The header parses with or without a weekday, seconds and a trailing comment, and with a zone name such as `GMT`, `UT`, `Z` or `EST`.
     model: stg_inbox__emails
     given:
       - input: source('inbox', 'emails')
@@ -37,8 +42,18 @@ unit_tests:
           - {inbox_id: a, message_id: m1, date: "Tue, 05 Mar 2024 10:20:30 +0100"}
           - {inbox_id: a, message_id: m2, date: "5 Mar 2024 10:20:30 +0000 (UTC)"}
           - {inbox_id: a, message_id: m3, date: "not a date"}
+          - {inbox_id: a, message_id: m4, date: "Tue, 05 Mar 2024 10:20:30 GMT"}
+          - {inbox_id: a, message_id: m5, date: "Tue, 05 Mar 2024 10:20 +0000"}
+          - {inbox_id: a, message_id: m6, date: "5 Mar 2024 10:20 UT"}
+          - {inbox_id: a, message_id: m7, date: "Tue, 05 Mar 2024 05:20:30 EST"}
+          - {inbox_id: a, message_id: m8, date: "Tue, 05 Mar 2024 10:20:30 Z"}
     expect:
       rows:
         - {message_id: m1, sent_at: "2024-03-05 09:20:30+00"}
         - {message_id: m2, sent_at: "2024-03-05 10:20:30+00"}
         - {message_id: m3, sent_at: null}
+        - {message_id: m4, sent_at: "2024-03-05 10:20:30+00"}
+        - {message_id: m5, sent_at: "2024-03-05 10:20:00+00"}
+        - {message_id: m6, sent_at: "2024-03-05 10:20:00+00"}
+        - {message_id: m7, sent_at: "2024-03-05 10:20:30+00"}
+        - {message_id: m8, sent_at: "2024-03-05 10:20:30+00"}

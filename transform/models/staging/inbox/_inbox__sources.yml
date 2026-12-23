@@ -5,17 +5,10 @@ sources:
     description: >
       Raw receipt emails that the `inbox` source loads from Gmail (ADR 0006,
       ADR 0007). The bodies, sender and subject can hold personal data, so no
-      model selects them.
+      model selects them. Its freshness check is on `ops.runs`, because a
+      run that finds no new mail writes no rows here.
     database: raw
     schema: inbox
-    # Freshness matters in prod, where a schedule loads the inbox (M6). Run
-    # `dbt source freshness` there. A laptop is often off, so dev skips it.
-    config:
-      freshness:
-        warn_after: {count: 2, period: day}
-        error_after: {count: 7, period: day}
-      # dlt writes `_dlt_load_id` as Unix time in text on every row.
-      loaded_at_field: "to_timestamp(cast(_dlt_load_id as double))"
     tables:
       - name: emails
         description: "One row per email in one inbox. Key: (inbox_id, message_id)."
