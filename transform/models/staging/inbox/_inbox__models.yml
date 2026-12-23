@@ -1,0 +1,44 @@
+version: 2
+
+models:
+  - name: stg_inbox__emails
+    description: >
+      Every loaded email, with no body, sender or subject. Dedupe uses
+      `sent_at` to pick the latest email, and `fct_email_parses` counts
+      coverage from it.
+      Grain: one row per email in one inbox.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [inbox_id, message_id]
+    columns:
+      - name: inbox_id
+        description: The inbox alias, for example `personal`.
+        data_tests:
+          - not_null
+      - name: message_id
+        description: The `Message-ID` header.
+        data_tests:
+          - not_null
+      - name: sender_group
+        description: The sender group from the inbox config, for example `uber` or `glovo`.
+        data_tests:
+          - not_null
+      - name: sent_at
+        description: The email `Date` header as an instant. Null when the header does not parse.
+
+unit_tests:
+  - name: email_date_headers_parse_to_an_instant
+    description: The header parses with or without a weekday and a trailing comment.
+    model: stg_inbox__emails
+    given:
+      - input: source('inbox', 'emails')
+        rows:
+          - {inbox_id: a, message_id: m1, date: "Tue, 05 Mar 2024 10:20:30 +0100"}
+          - {inbox_id: a, message_id: m2, date: "5 Mar 2024 10:20:30 +0000 (UTC)"}
+          - {inbox_id: a, message_id: m3, date: "not a date"}
+    expect:
+      rows:
+        - {message_id: m1, sent_at: "2024-03-05 09:20:30+00"}
+        - {message_id: m2, sent_at: "2024-03-05 10:20:30+00"}
+        - {message_id: m3, sent_at: null}

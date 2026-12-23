@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: stg_ops__runs
+    description: >
+      The pipeline run ledger. No mart reads it yet.
+      Grain: one row per pipeline run.
+    columns:
+      - name: load_id
+        description: The dlt load id of the run.
+        data_tests:
+          - unique
+          - not_null
+      - name: pipeline_name
+        description: "`{source}__{profile}__{destination}` (ADR 0009)."
+      - name: source_name
+        description: The registered source, for example `inbox`.
+      - name: profile
+        description: The source profile, for example `personal`.
+      - name: destination
+        description: The named destination, for example `raw_dev`.
+      - name: status
+        description: The run outcome.
+      - name: started_at
+        description: When the run started.
+      - name: duration_s
+        description: The run time in seconds.
+      - name: has_error
+        description: True when the run recorded an error. The text stays in `raw`.
+      - name: rows_by_table
+        description: Rows loaded per table, as JSON.
