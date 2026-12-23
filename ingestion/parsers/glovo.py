@@ -6,12 +6,16 @@ only. Both lay out a line item as a row of three cells (quantity, name, line
 total) and a fee or total as a row of two cells (label, amount). The parsers
 find rows by that shape and by labels, never by personal text.
 
-Fees are not part of a `Receipt`. A parser reads them only to check that the
-line items plus the fees equal the total, so a misread row is a failure, not
-a wrong amount.
+Fees are not part of a `Receipt`. A parser reads them only to check the total.
+When the 2024 layout has a "Products" subtotal, the check is subtotal plus fees,
+and the line items are kept as shown even if they disagree (issue #93 flags
+those in dbt). Otherwise the check is line totals plus fees, so a misread row
+is a failure, not a wrong amount. The 2023 "Supplied" row is not used.
 
 A discounted line shows the paid line total and then the original price in a
 `product__original-price` cell. The parsers read the paid line total only.
+An item the shop did not have is struck through (`strikethrough`) and was
+not charged, so it is left out.
 
 `RECEIPT_SUBJECTS` lists the subject patterns of receipt mail. The router
 skips glovo mail whose subject matches none of them, for example a promo.
@@ -44,6 +48,7 @@ DATE = re.compile(
 )
 TIME_FORMATS = ("%b %d, %Y %I:%M %p", "%b %d, %Y %H:%M")
 ORIGINAL_PRICE = "product__original-price"
+REMOVED = "strikethrough"  # an item the shop did not have: not charged
 # Receipt subjects: "details of your ...", "... confirmation", and receipt,
 # refund or cancel words. A bare "order" also matches promos, so it is not here.
 RECEIPT_SUBJECTS = [
@@ -103,10 +108,18 @@ def _paid_price(cell: Tag) -> str:
     return _text(cell)
 
 
+def _removed(cell: Tag) -> bool:
+    """True when the shop did not have the item: the cell or its content is struck."""
+    return (
+        REMOVED in (cell.get("class") or [])
+        or cell.select_one(f".{REMOVED}") is not None
+    )
+
+
 def _item_row(row: Tag) -> LineItem | None:
     """Read a (quantity, name, line total) row. Modifier lines are not names."""
     cells = _cells(row)
-    if len(cells) != 3:
+    if len(cells) != 3 or any(_removed(cell) for cell in cells[1:]):
         return None
     quantity = QUANTITY.fullmatch(_text(cells[0]))
     money = _money(_paid_price(cells[2]))
@@ -158,9 +171,14 @@ def _amounts(soup: BeautifulSoup) -> tuple[list[LineItem], list[tuple]]:
     return items, amounts
 
 
-def _check_total(items: list[LineItem], fees: list[tuple], total: Decimal) -> None:
-    charged = sum((item.total for item in items), Decimal(0))
-    charged += sum((fee[1] for fee in fees), Decimal(0))
+def _check_total(
+    items: list[LineItem], subtotal: Decimal | None, fees: list[tuple], total: Decimal
+) -> None:
+    """Fees plus the Products subtotal, or the line totals if there is none."""
+    goods = sum((item.total for item in items), Decimal(0))
+    charged = (goods if subtotal is None else subtotal) + sum(
+        (fee[1] for fee in fees), Decimal(0)
+    )
     if charged != total:
         raise ParseError("total_mismatch")
 
@@ -179,7 +197,8 @@ def _build(
     currency, zone = _currency(symbol)
     before_total = amounts[: amounts.index(totals[0])]
     fees = [row for row in before_total if row[0].lower() not in SUBTOTALS]
-    _check_total(items, fees, total)
+    subtotals = [row[1] for row in before_total if row[0].lower() == "products"]
+    _check_total(items, subtotals[0] if subtotals else None, fees, total)
     return Receipt(
         service="glovo",
         ordered_at=_ordered_at(soup, zone),

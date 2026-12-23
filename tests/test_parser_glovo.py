@@ -375,3 +375,25 @@ def test_discounted_lines_use_the_paid_price(items):
 
 def test_refunded_2023_order_is_skipped():
     assert _parse(REFUNDED_2023)["reason"] == SKIPPED
+
+
+def test_items_that_were_not_available_are_left_out():
+    removed = (
+        '<tr><td><strong>1x</strong></td><td class="product"><table>'
+        '<tr><td class="strikethrough">Fake Syrup</td></tr></table></td>'
+        '<td><table><tr><td class="strikethrough">₦9,000.00</td></tr></table></td></tr>'
+    )
+    items = removed + _item_2024("1x", ["Fake Rice"], "₦1,000.00")
+    items += _item_2024("2x", ["Fake Stew"], "₦2,500.00")
+    receipt = glovo.parse_delivered_2024(_discounted(items))
+    assert receipt is not None
+    assert [i.name for i in receipt.line_items] == ["Fake Rice", "Fake Stew"]
+
+
+def test_total_checks_the_products_subtotal_when_lines_disagree():
+    # The line says 3,800 but the subtotal and the total agree on 3,500.
+    items = _item_2024("1x", ["Fake Rice"], "₦1,300.00")
+    items += _item_2024("2x", ["Fake Stew"], "₦2,500.00")
+    receipt = glovo.parse_delivered_2024(_discounted(items))
+    assert receipt is not None
+    assert receipt.amount == Decimal("3500.00")
