@@ -8,7 +8,9 @@ Two resources load into `raw.fx_rates`:
 All keys come from `[sources.fx_rates]`. No key or secret is needed.
 """
 
+from collections.abc import Iterator
 from datetime import date
+from typing import Any
 
 import dlt
 from dlt.extract import DltResource, DltSource
@@ -27,11 +29,6 @@ COLUMNS = {
 }
 
 
-def _tag_manual(row: dict) -> dict:
-    row["source"] = "manual"
-    return row
-
-
 def manual_rates(bucket_url: str) -> DltResource:
     """Return the `manual_rates` resource.
 
@@ -40,10 +37,17 @@ def manual_rates(bucket_url: str) -> DltResource:
     its table on every run, so a row deleted from the CSV also leaves `raw`.
     """
     files = filesystem(bucket_url=bucket_url, file_glob=MANUAL_GLOB)
-    resource = (files | read_csv_duckdb()).with_name("manual_rates")
-    resource.add_map(_tag_manual)
-    resource.apply_hints(write_disposition="replace", columns=COLUMNS)
-    return resource
+    rows = files | read_csv_duckdb()
+
+    @dlt.resource(name="manual_rates", write_disposition="replace", columns=COLUMNS)
+    def _manual_rates() -> Iterator[Any]:
+        # dlt creates and empties the table even when the CSV has no rows,
+        # so dbt can always read `fx_rates.manual_rates`.
+        yield dlt.mark.materialize_table_schema()
+        for row in rows:
+            yield {**row, "source": "manual"}
+
+    return _manual_rates()
 
 
 @dlt.source(name="fx_rates")

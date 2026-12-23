@@ -147,3 +147,16 @@ def test_manual_rate_stays_double_when_csv_changes_from_integers_to_decimals(
         "and column_name like 'rate%'",
     )
     assert sorted(columns) == [("rate", "DOUBLE"), ("rate_date", "DATE")]
+
+
+def test_manual_rates_table_exists_when_the_csv_has_no_rows(fx_env, api):
+    (fx_env / "manual" / "manual_rates.csv").write_text(HEADER)
+    _run()
+    assert _query(fx_env, "select count(*) from fx_rates.manual_rates") == [(0,)]
+
+
+def test_manual_rates_table_empties_when_every_row_leaves_the_csv(fx_env, api):
+    _run()
+    (fx_env / "manual" / "manual_rates.csv").write_text(HEADER)
+    _run()
+    assert _query(fx_env, "select count(*) from fx_rates.manual_rates") == [(0,)]
