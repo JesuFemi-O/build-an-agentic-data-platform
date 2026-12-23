@@ -39,7 +39,7 @@ tests/       tests and redacted fixtures
   - Never call `dlt.pipeline()` directly. Use the factory, which names pipelines `{source}__{profile}__{destination}` and writes the run ledger. Changing a pipeline name resets incremental state.
   - Resources use `write_disposition="merge"` on a stable key. Emails are keyed on `(inbox_id, message_id)`.
 - **New sources** of any kind (core `filesystem` / `rest_api` / `sql_database`, dlt verified, or custom) follow [ADR 0020](docs/decisions/ingestion/0020-source-contract.md): one folder in `ingestion/sources/`, one registry entry with its kind and origin, its own `raw.<name>` dataset, a staging model.
-- **Parsers** are pure functions (`html -> Receipt`), one per sender template, with a fixture test for every template version. Emails that fail to parse go to the failure table, never silently dropped.
+- **Parsers** are pure functions (`html -> Receipt`, plus an optional `sent_at` keyword, [ADR 0032](docs/decisions/ingestion/0032-parser-sent-at-and-receipt-flags.md)), one per sender template, with a fixture test for every template version. Emails that fail to parse go to the failure table, never silently dropped.
 - For dlt APIs, consult `https://dlthub.com/docs/llms.txt` and the project skill `.claude/skills/dlt-pipelines/`. Don't use the dltHub AI Harness or `dlthub` CLI ([ADR 0018](docs/decisions/agents/0018-agent-kits-and-own-dlt-skill.md)).
 
 ## dbt and SQL
