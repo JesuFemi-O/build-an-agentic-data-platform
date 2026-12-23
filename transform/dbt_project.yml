@@ -1,0 +1,33 @@
+# The dbt project (ADR 0013). It reads the `raw` database and writes `analytics`.
+name: agentic_data_platform
+version: "1.0.0"
+profile: analytics
+config-version: 2
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets: ["target", "dbt_packages"]
+
+# No usage events leave the laptop or CI.
+flags:
+  send_anonymous_usage_stats: false
+
+# Schemas are the layer names in `analytics` (ADR 0010).
+# macros/generate_schema_name.sql uses them as they are, with no prefix.
+models:
+  agentic_data_platform:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  agentic_data_platform:
+    +schema: seeds
