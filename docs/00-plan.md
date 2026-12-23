@@ -239,11 +239,11 @@ We use a **star schema**: a few *fact* tables (things that happened, with number
 
 | Model | Grain (one row is…) | Key columns |
 | --- | --- | --- |
-| `fct_orders` | one Uber trip, Uber Eats order, or Glovo order | `order_id`, `service` (ride / eats / glovo), `ordered_at`, `amount`, `currency`, `amount_reporting`, `fx_rate`, `merchant_id`, `city_id`, `inbox_id` |
-| `fct_order_items` | one item in a food order | `order_id`, `item_name`, `quantity`, `price` |
-| `dim_merchant` | one restaurant or shop | `merchant_id`, `name`, `cuisine` (derived) |
-| `dim_city` | one city | `city_id`, `name`, `country` |
-| `dim_date` | one calendar day | `date`, `weekday`, `is_weekend`, `month`, `year` |
+| `fct_orders` | one Uber trip, Uber Eats order, or Glovo order | `order_id`, `service` (ride / eats / glovo), `ordered_at_local`, `order_date`, `amount`, `currency`, `amount_ngn`, `fx_rate`, `merchant_id`, `city_id`, `inbox_id` |
+| `fct_order_items` | one item line in a food order | `order_id`, `line_number`, `item_name`, `quantity`, `line_total`, `item_spend_ngn` |
+| `dim_merchant` | one restaurant or shop in one city on one service | `merchant_id`, `merchant_name`, `city_id` (no `cuisine` yet: no data gives it) |
+| `dim_city` | one city | `city_id`, `city_name`, `country_guess` (from the currency) |
+| `dim_date` | one calendar day | `date_day`, `day_name`, `is_weekend`, `month`, `year` |
 | `mart_wrapped_<year>` | one row per metric | top merchant, total spent, longest streak, late-night orders, … |
 
 The Wrapped mart is deliberately simple: a tall table of `metric_name, metric_value, rank, detail`, so the video, the Dive, and the app all read the same numbers.

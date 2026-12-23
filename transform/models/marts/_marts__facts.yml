@@ -1,0 +1,181 @@
+version: 2
+
+models:
+  - name: fct_orders
+    description: >
+      Every order once, after dedupe (#86), with the original amount and the
+      NGN amount at the order-date rate (ADR 0014). Totals, Dive tiles and
+      agent answers read it. It has no `message_id`.
+      Grain: one row per Uber trip, Uber Eats order or Glovo order.
+    data_tests:
+      # No refund flag exists yet, so zero or less is a parser bug.
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "amount > 0"
+    columns:
+      - name: order_id
+        description: A hash of the email key of the receipt that dedupe keeps.
+        data_tests:
+          - unique
+          - not_null
+      - name: service
+        description: "`ride`, `eats` or `glovo`."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ride, eats, glovo]
+      - name: inbox_id
+        description: The inbox alias, for example `personal`.
+        data_tests:
+          - not_null
+      - name: ordered_at_utc
+        description: The order time as an instant.
+      - name: ordered_at_local
+        description: The order time in the local zone of the order currency.
+      - name: order_date
+        description: The local order date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: order_hour_local
+        description: The local hour, 0 to 23. Do not use it when `is_date_from_header` is true.
+      - name: merchant_id
+        description: The merchant. Null for rides.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_merchant')
+                field: merchant_id
+      - name: city_id
+        description: The city. Null when the receipt has no city.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_city')
+                field: city_id
+      - name: amount
+        description: The total on the receipt, in `currency`.
+        data_tests:
+          - not_null
+      - name: currency
+        description: The currency of `amount`.
+        data_tests:
+          - not_null
+      - name: charged_amount
+        description: The amount charged to the card, when it differs from the fare.
+      - name: charged_currency
+        description: The currency of `charged_amount`.
+      - name: paid_amount
+        description: The money that left the account, `charged_amount` or else `amount`.
+      - name: paid_currency
+        description: The currency of `paid_amount`.
+      - name: fx_rate
+        description: NGN per one unit of `paid_currency`. 1 for NGN.
+      - name: fx_rate_date
+        description: The date of the rate that the conversion used.
+      - name: fx_source
+        description: Where the rate came from.
+      - name: amount_ngn
+        description: "`paid_amount` in NGN at the order-date rate."
+      - name: is_date_from_header
+        description: True when the order time is the email send time (ADR 0032).
+        data_tests:
+          - not_null
+      - name: line_items_match_subtotal
+        description: True when the lines add up, false when not, null when not checked (#93).
+      - name: duplicate_count
+        description: The number of extra receipt emails that dedupe merged into this order. 0 when none.
+
+  - name: fct_order_items
+    description: >
+      The items on food orders, for "top dish" and "most ordered item".
+      Use `item_spend_ngn`, not `line_total_ngn`, for item spend (#93).
+      Grain: one row per item line on a food order.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, line_number]
+    columns:
+      - name: order_id
+        description: The order of the line.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: line_number
+        description: The position of the line on the receipt, from 1.
+        data_tests:
+          - not_null
+      - name: service
+        description: The service of the order.
+      - name: order_date
+        description: The local order date.
+      - name: merchant_id
+        description: The merchant of the order.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_merchant')
+                field: merchant_id
+      - name: item_name
+        description: The item as the receipt shows it.
+      - name: quantity
+        description: The number of units.
+      - name: unit_price
+        description: "`line_total` divided by `quantity`."
+      - name: line_total
+        description: The line total in `currency`, as the receipt shows it.
+      - name: currency
+        description: The currency of the order.
+      - name: line_total_ngn
+        description: "`line_total` in NGN with the rate of the order."
+      - name: line_items_match_subtotal
+        description: The #93 flag of the order. False means the lines do not add up.
+      - name: item_spend_ngn
+        description: "`line_total_ngn` when the flag is not false, else null. Use it for item spend."
+
+unit_tests:
+  - name: rides_get_no_merchant
+    description: >
+      A ride with a merchant name still gets a null `merchant_id`. A food
+      order gets the same hash as `dim_merchant`, and the local hour.
+    model: fct_orders
+    given:
+      - input: ref('int_orders__converted')
+        rows:
+          - {order_id: o1, service: ride, merchant_key: shop a, city_key: city a, ordered_at_local: "2024-03-01 22:15:00"}
+          - {order_id: o2, service: eats, merchant_key: shop a, city_key: city a, ordered_at_local: "2024-03-01 03:59:00"}
+          - {order_id: o3, service: glovo, merchant_key: null, city_key: null, ordered_at_local: "2024-03-01 04:00:00"}
+    expect:
+      rows:
+        - {order_id: o1, merchant_id: null, city_id: ecc74333257191bfd83bb7e4714ee187, order_hour_local: 22}
+        - {order_id: o2, merchant_id: bd35a9c9512bc449e7bf8a8644436515, city_id: ecc74333257191bfd83bb7e4714ee187, order_hour_local: 3}
+        - {order_id: o3, merchant_id: null, city_id: null, order_hour_local: 4}
+
+  - name: item_spend_needs_lines_that_add_up
+    description: >
+      A line keeps its spend when the flag is true or null (not checked).
+      It loses its spend only when the flag is false (#93).
+    model: fct_order_items
+    given:
+      - input: ref('int_line_items__flagged')
+        rows:
+          - {order_id: o1, line_number: 1, line_total_ngn: 100, line_items_match_subtotal: true}
+          - {order_id: o2, line_number: 1, line_total_ngn: 200, line_items_match_subtotal: false}
+          - {order_id: o3, line_number: 1, line_total_ngn: 300, line_items_match_subtotal: null}
+      - input: ref('fct_orders')
+        rows:
+          - {order_id: o1}
+          - {order_id: o2}
+          - {order_id: o3}
+    expect:
+      rows:
+        - {order_id: o1, line_total_ngn: 100, item_spend_ngn: 100}
+        - {order_id: o2, line_total_ngn: 200, item_spend_ngn: null}
+        - {order_id: o3, line_total_ngn: 300, item_spend_ngn: 300}
