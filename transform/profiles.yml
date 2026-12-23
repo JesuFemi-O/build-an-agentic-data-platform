@@ -1,0 +1,29 @@
+# dbt connection profiles (ADR 0004, ADR 0013). No secret goes in this file.
+#
+# dev: two local DuckDB files. dbt writes `analytics` and reads `raw`, read-only.
+#   Paths are relative to transform/. ADP_ANALYTICS_DB and ADP_RAW_DB change them.
+# prod: MotherDuck databases with the same names. The token comes from the
+#   MOTHERDUCK_TOKEN env var. Only a prod task runs `--target prod`.
+analytics:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('ADP_ANALYTICS_DB', '../data/analytics.duckdb') }}"
+      threads: 4
+      settings:
+        # Local times come from explicit zones in staging, never the laptop zone.
+        TimeZone: UTC
+      attach:
+        - path: "{{ env_var('ADP_RAW_DB', '../data/raw.duckdb') }}"
+          alias: raw
+          read_only: true
+    prod:
+      type: duckdb
+      path: "md:analytics"
+      threads: 4
+      settings:
+        TimeZone: UTC
+        motherduck_token: "{{ env_var('MOTHERDUCK_TOKEN') }}"
+      attach:
+        - path: "md:raw"
