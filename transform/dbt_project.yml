@@ -18,7 +18,7 @@ flags:
 # Schemas are the layer names in `analytics` (ADR 0010).
 # macros/generate_schema_name.sql uses them as they are, with no prefix.
 # Marts get their own database, so a share of the whole database holds only
-# marts. They use the `main` schema, so `marts.fct_orders` resolves.
+# marts. With no custom schema they land in `main`: readers use `marts.main.<model>`.
 models:
   agentic_data_platform:
     staging:
@@ -29,7 +29,6 @@ models:
       +materialized: view
     marts:
       +database: marts
-      +schema: main
       +materialized: table
 
 seeds:
