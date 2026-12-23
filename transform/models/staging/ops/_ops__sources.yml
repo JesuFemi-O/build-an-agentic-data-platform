@@ -7,4 +7,4 @@ sources:
     schema: _ops
     tables:
       - name: runs
-        description: "One row per pipeline run. Key: load_id."
+        description: "One row per pipeline run. Key: (pipeline_name, started_at). `load_id` is null when a run fails before a load."

@@ -6,11 +6,13 @@ models:
       The pipeline run ledger. No mart reads it yet.
       Grain: one row per pipeline run.
     columns:
-      - name: load_id
-        description: The dlt load id of the run.
+      - name: run_id
+        description: A hash of `pipeline_name` and `started_at`. Every ledger row has both.
         data_tests:
           - unique
           - not_null
+      - name: load_id
+        description: The dlt load id of the run. Null when the run failed before a load.
       - name: pipeline_name
         description: "`{source}__{profile}__{destination}` (ADR 0009)."
       - name: source_name
@@ -29,3 +31,17 @@ models:
         description: True when the run recorded an error. The text stays in `raw`.
       - name: rows_by_table
         description: Rows loaded per table, as JSON.
+
+unit_tests:
+  - name: a_failed_run_with_no_load_id_stays
+    description: A run that fails before a load has a null `load_id`. It keeps its row and gets a `run_id`.
+    model: stg_ops__runs
+    given:
+      - input: source('ops', 'runs')
+        rows:
+          - {pipeline_name: inbox__personal__raw_dev, started_at: "2024-03-01 08:00:00+00", status: succeeded, load_id: "1709280000.1", error: null}
+          - {pipeline_name: inbox__personal__raw_dev, started_at: "2024-03-02 08:00:00+00", status: failed, load_id: null, error: "ValueError: no connection"}
+    expect:
+      rows:
+        - {started_at: "2024-03-01 08:00:00+00", status: succeeded, load_id: "1709280000.1", has_error: false}
+        - {started_at: "2024-03-02 08:00:00+00", status: failed, load_id: null, has_error: true}
