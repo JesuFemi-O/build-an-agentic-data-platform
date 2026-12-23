@@ -8,6 +8,14 @@ models:
       are (C6). It holds keys, groups and reason codes only. The test
       `assert_parse_rate_at_least_95_percent` reads it.
       Grain: one row per email in one inbox.
+    data_tests:
+      # A `pending` email means the last `receipts` run did not see it, so
+      # the totals miss its order. A full `receipts` run clears the warning.
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "outcome != 'pending'"
+          config:
+            severity: warn
     columns:
       - name: email_id
         description: A hash of `inbox_id` and `message_id`.

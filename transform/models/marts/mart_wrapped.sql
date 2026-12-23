@@ -44,7 +44,7 @@ totals as (
         'total_spent_ngn' as metric_name,
         cast(sum(amount_ngn) as double) as metric_value,
         1 as rank,
-        cast(count(*) as varchar) || ' orders' as detail
+        'orders: ' || cast(count(*) as varchar) as detail
     from dated_orders
     group by year
 ),

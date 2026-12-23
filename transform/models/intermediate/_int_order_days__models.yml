@@ -30,7 +30,7 @@ unit_tests:
     description: Two orders on one day count once, a gap ends a streak, and New Year splits one.
     model: int_order_days__streaked
     given:
-      - input: ref('int_orders__converted')
+      - input: ref('fct_orders')
         rows:
           - {order_id: o1, order_date: "2024-03-01"}
           - {order_id: o2, order_date: "2024-03-02"}

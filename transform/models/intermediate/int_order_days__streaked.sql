@@ -1,9 +1,10 @@
 -- Groups the days with an order into streaks of consecutive days, per year.
--- A streak that crosses New Year counts as two, one in each year.
+-- A streak that crosses New Year counts as two. It reads `fct_orders`, so it
+-- counts the same orders as the other Wrapped metrics.
 with
 
 orders as (
-    select * from {{ ref('int_orders__converted') }}
+    select * from {{ ref('fct_orders') }}
 ),
 
 order_days as (
