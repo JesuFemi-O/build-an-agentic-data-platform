@@ -1,4 +1,5 @@
 .PHONY: check lint format-check test format dbt-check dbt-build
+.PHONY: prod prod-databases prod-ingest prod-build prod-warehouse prod-check
 
 DBT = DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run dbt
 # dbt-check builds into these files, not into data/.
@@ -40,3 +41,34 @@ dbt-check:
 dbt-build:
 	$(DBT) deps
 	$(DEV_ENV) $(DBT) build
+
+# Prod (ADR 0004, ADR 0011). Only a human runs these, in their own shell.
+# Each recipe loads the prod tokens from .env.prod (gitignored), never from .env.
+# config.toml holds no credentials keys, so the raw_prod database name is set here.
+PROD_ENV_FILE ?= .env.prod
+PROD_ENV = test -f $(PROD_ENV_FILE) || { echo "missing $(PROD_ENV_FILE): see warehouse/README.md"; exit 1; }; \
+	set -a && . "$(abspath $(PROD_ENV_FILE))" && set +a && export DESTINATION__RAW_PROD__CREDENTIALS__DATABASE=raw &&
+WAREHOUSE = uv run python -m ingestion.warehouse
+
+# The steps run in this order, one at a time.
+.NOTPARALLEL: prod
+prod: prod-databases prod-ingest prod-build prod-warehouse prod-check
+
+# dlt and dbt do not create MotherDuck databases, so this runs first.
+prod-databases:
+	$(PROD_ENV) $(WAREHOUSE) apply --only databases
+
+prod-ingest:
+	$(PROD_ENV) uv run adp run inbox --profile all --dest raw_prod
+	$(PROD_ENV) uv run adp run receipts --dest raw_prod
+	$(PROD_ENV) uv run adp run fx_rates --dest raw_prod
+
+prod-build:
+	$(DBT) deps
+	$(PROD_ENV) $(DBT) build --target prod
+
+prod-warehouse:
+	$(PROD_ENV) $(WAREHOUSE) apply
+
+prod-check:
+	$(PROD_ENV) $(WAREHOUSE) check

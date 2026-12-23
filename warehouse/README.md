@@ -37,6 +37,23 @@ A read scaling token cannot attach a database. The first attach of the share nee
 
 Tests replace the DuckDB connection, so CI never connects to MotherDuck.
 
+## First prod run
+
+The `make prod-*` targets load the tokens from `.env.prod`, a gitignored file in the repo root. They never read `.env`. They set the `raw_prod` database to `raw`. dbt `--target prod` builds `analytics` and reads `raw` (`transform/profiles.yml`).
+
+1. In MotherDuck, create the service accounts `svc_pipeline` and `svc_reader`.
+2. Create a read/write token for `svc_pipeline` and a read scaling token for `svc_reader`.
+3. Put them in `.env.prod` as `MOTHERDUCK_TOKEN` and `MOTHERDUCK_READ_SCALING_TOKEN`. Copy the variable names from `.env.prod.example`. The inbox passwords stay where they are in dev, in `.dlt/secrets.toml`.
+4. Run `make prod`. It runs these targets in order:
+   - `prod-databases`: creates `raw` and `analytics`. dlt and dbt do not create them.
+   - `prod-ingest`: `adp run` for `inbox` (every profile), `receipts` and `fx_rates`, with `--dest raw_prod`.
+   - `prod-build`: `dbt build --target prod`.
+   - `prod-warehouse`: `apply`. It creates the share and the grant.
+   - `prod-check`: `check`.
+5. If `prod-check` cannot attach the share, attach it once as `svc_reader` (see above). Then run `make prod-check` again.
+
+Later runs use `make prod` too. Every step can run again. A failed step stops the run. Fix it, then run that target and the targets after it.
+
 ## MotherDuck docs
 
 - [CREATE DATABASE](https://motherduck.com/docs/sql-reference/motherduck-sql-reference/create-database/)
