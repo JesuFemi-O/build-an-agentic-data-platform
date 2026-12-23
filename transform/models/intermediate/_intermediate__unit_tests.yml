@@ -4,7 +4,9 @@ unit_tests:
   - name: a_glovo_confirmation_goes_only_when_a_receipt_matches
     description: >
       A 2023 confirmation goes when a 2023 receipt has the same inbox,
-      merchant, amount and currency within 3 hours. Other confirmations stay.
+      merchant, amount and currency within 3 hours. Other confirmations stay:
+      a later time, another inbox, amount, merchant or currency, or a null
+      merchant.
     model: int_orders__deduplicated
     given:
       - input: ref('stg_receipts__parsed_receipts')
@@ -14,6 +16,10 @@ unit_tests:
           - {inbox_id: a, message_id: c2, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 16:00:00+00"}
           - {inbox_id: b, message_id: c3, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 10:30:00+00"}
           - {inbox_id: a, message_id: c4, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 120, currency: NGN, ordered_at_utc: "2023-05-01 11:00:00+00"}
+          - {inbox_id: a, message_id: c5, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: cafe, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 11:00:00+00"}
+          - {inbox_id: a, message_id: c6, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 100, currency: CAD, ordered_at_utc: "2023-05-01 11:00:00+00"}
+          - {inbox_id: a, message_id: c7, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: null, amount: 50, currency: NGN, ordered_at_utc: "2023-06-01 11:00:00+00"}
+          - {inbox_id: a, message_id: r7, service: glovo, parser_version: glovo-receipt-2023, merchant_key: null, amount: 50, currency: NGN, ordered_at_utc: "2023-06-01 11:00:00+00"}
       - input: ref('stg_inbox__emails')
         rows: []
     expect:
@@ -22,6 +28,28 @@ unit_tests:
         - {inbox_id: a, message_id: c2, duplicate_count: 0}
         - {inbox_id: b, message_id: c3, duplicate_count: 0}
         - {inbox_id: a, message_id: c4, duplicate_count: 0}
+        - {inbox_id: a, message_id: c5, duplicate_count: 0}
+        - {inbox_id: a, message_id: c6, duplicate_count: 0}
+        - {inbox_id: a, message_id: c7, duplicate_count: 0}
+        - {inbox_id: a, message_id: r7, duplicate_count: 0}
+
+  - name: two_glovo_confirmations_never_drop_against_one_receipt
+    description: >
+      Two confirmations are within 3 hours of one receipt. Only the nearer
+      confirmation goes. The other stays as its own order.
+    model: int_orders__deduplicated
+    given:
+      - input: ref('stg_receipts__parsed_receipts')
+        rows:
+          - {inbox_id: a, message_id: c1, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 10:00:00+00"}
+          - {inbox_id: a, message_id: c2, service: glovo, parser_version: glovo-confirmed-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 12:00:00+00"}
+          - {inbox_id: a, message_id: r1, service: glovo, parser_version: glovo-receipt-2023, merchant_key: shop, amount: 100, currency: NGN, ordered_at_utc: "2023-05-01 10:05:00+00"}
+      - input: ref('stg_inbox__emails')
+        rows: []
+    expect:
+      rows:
+        - {inbox_id: a, message_id: c2, duplicate_count: 0}
+        - {inbox_id: a, message_id: r1, duplicate_count: 1}
 
   - name: the_latest_uber_email_for_one_trip_stays
     description: >
