@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from ingestion import factory, logs
 from ingestion.cli import app
 from ingestion.parsers import LineItem, ParseError, Receipt
+from ingestion.parsers.receipt import EMAIL_HEADER
 from ingestion.sources import registry
 from ingestion.sources.receipts import receipts
 from ingestion.sources.receipts.tally import Tally
@@ -22,8 +23,9 @@ GOOD = "<p>fake-template-good</p>"
 OTHER = "<p>fake-template-other</p>"
 BROKEN = "<p>fake-template-broken</p>"
 KEYS = ("inbox_id", "message_id", "sender_group", "subject", "text_html")
+SENT = "Tue, 02 Jan 2024 09:30:00 +0000"
 EMAILS = [
-    dict(zip(KEYS, values, strict=True))
+    {**dict(zip(KEYS, values, strict=True)), "date": SENT}
     for values in (
         ("a", "<m1@fake>", "ride", "Your trip", GOOD),
         ("a", "<m2@fake>", "ride", "Your trip", OTHER),
@@ -53,8 +55,13 @@ def _receipt() -> Receipt:
     )
 
 
-def ride_parser(html: str) -> Receipt | None:
-    return _receipt() if html == GOOD else None
+def ride_parser(html: str, sent_at: datetime | None = None) -> Receipt | None:
+    """Use the Date header, as a parser does when the HTML has no date."""
+    if html != GOOD or sent_at is None:
+        return None
+    return dataclasses.replace(
+        _receipt(), ordered_at=sent_at, ordered_at_source=EMAIL_HEADER
+    )
 
 
 def food_parser(html: str) -> Receipt | None:
@@ -118,13 +125,22 @@ def test_run_writes_receipts_and_failures(env, monkeypatch):
     receipts = _query(
         env,
         "select inbox_id, message_id, service, ordered_at, amount, currency, "
-        "merchant, city, parser_version, charged_amount from receipts.parsed_receipts",
+        "merchant, city, parser_version, charged_amount, ordered_at_source "
+        "from receipts.parsed_receipts",
     )
     assert len(receipts) == 1
     row = receipts[0]
     assert row[:3] == ("a", "<m1@fake>", "ride")
     assert row[3].astimezone(UTC) == datetime(2024, 1, 2, 9, 30, tzinfo=UTC)
-    assert row[4:] == (Decimal("12.50"), "GBP", None, "Fake City", "ride-v1", None)
+    assert row[4:] == (
+        Decimal("12.50"),
+        "GBP",
+        None,
+        "Fake City",
+        "ride-v1",
+        None,
+        EMAIL_HEADER,
+    )
     items = _query(
         env, "select name, quantity, total from receipts.parsed_receipts__line_items"
     )

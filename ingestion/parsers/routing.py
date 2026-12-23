@@ -7,12 +7,20 @@ run first. If no parser claims the mail (`no_parser`) and its subject matches
 none of the patterns, the reason becomes `skipped`, for example for a promo.
 So a receipt that parses is never skipped by subject. A blank subject and a
 group that is not in `SUBJECTS` keep `no_parser`.
+
+The row's `date` is the email `Date` header text (RFC 2822). The router reads
+it as a time zone aware `sent_at`, or None if it is missing or does not parse.
+A header with `-0000` has no local zone, so it is read as UTC. The router
+passes `sent_at=` only to a parser that has a `sent_at` parameter. Other
+parsers get the HTML only.
 """
 
+import inspect
 import logging
 import re
 from dataclasses import asdict
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from ingestion.parsers import glovo, uber
@@ -49,11 +57,37 @@ def _name(parse: Parser) -> str:
     return getattr(parse, "__name__", type(parse).__name__)
 
 
-def _run(parsers: list[Parser], html: str) -> dict[str, Any] | str:
+def _sent_at(header: str | None) -> datetime | None:
+    """Read the `Date` header as an aware datetime, or None."""
+    if not header:
+        return None
+    try:
+        sent = parsedate_to_datetime(header)
+    except (TypeError, ValueError):
+        return None
+    return sent if sent.tzinfo else sent.replace(tzinfo=UTC)
+
+
+def _takes_sent_at(parse: Parser) -> bool:
+    try:
+        return "sent_at" in inspect.signature(parse).parameters
+    except (TypeError, ValueError):  # some callables have no signature
+        return False
+
+
+def _call(parse: Parser, html: str, sent_at: datetime | None) -> Receipt | None:
+    if _takes_sent_at(parse):
+        return parse(html, sent_at=sent_at)  # type: ignore[call-arg]
+    return parse(html)
+
+
+def _run(
+    parsers: list[Parser], html: str, sent_at: datetime | None = None
+) -> dict[str, Any] | str:
     """Try each parser in order. Return a receipt dict or a reason code."""
     for parse in parsers:
         try:
-            receipt = parse(html)
+            receipt = _call(parse, html, sent_at)
         except ParseError as exc:
             return exc.reason
         except Exception as exc:  # a parser bug must not stop the run
@@ -95,7 +129,8 @@ def parse_email(
     html = row.get("text_html")
     if not html:
         return _failure(row, NO_HTML)
-    result = _run((ROUTES if routes is None else routes).get(group or "", []), html)
+    parsers = (ROUTES if routes is None else routes).get(group or "", [])
+    result = _run(parsers, html, _sent_at(row.get("date")))
     if result == NO_PARSER and _not_a_receipt(
         group, row.get("subject"), SUBJECTS if subjects is None else subjects
     ):
