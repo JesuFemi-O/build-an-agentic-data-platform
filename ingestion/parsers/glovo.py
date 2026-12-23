@@ -44,6 +44,7 @@ DATE = re.compile(
 )
 TIME_FORMATS = ("%b %d, %Y %I:%M %p", "%b %d, %Y %H:%M")
 ORIGINAL_PRICE = "product__original-price"
+REMOVED = "strikethrough"  # an item the shop did not have: not charged
 # Receipt subjects: "details of your ...", "... confirmation", and receipt,
 # refund or cancel words. A bare "order" also matches promos, so it is not here.
 RECEIPT_SUBJECTS = [
@@ -106,7 +107,7 @@ def _paid_price(cell: Tag) -> str:
 def _item_row(row: Tag) -> LineItem | None:
     """Read a (quantity, name, line total) row. Modifier lines are not names."""
     cells = _cells(row)
-    if len(cells) != 3:
+    if len(cells) != 3 or cells[1].select_one(f".{REMOVED}"):
         return None
     quantity = QUANTITY.fullmatch(_text(cells[0]))
     money = _money(_paid_price(cells[2]))
