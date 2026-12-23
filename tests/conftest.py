@@ -9,12 +9,19 @@ from dlt.common.configuration.specs.config_providers_context import (
 )
 from dlt.common.configuration.specs.pluggable_run_context import PluggableRunContext
 
-from ingestion import ledger
+from ingestion import cli, ledger
 from ingestion.sources import registry
 from ingestion.sources.inbox import imap
 from tests.fake_imap import FakeImap, Mailbox
 
 DEST = "raw_dev"
+
+
+@pytest.fixture(autouse=True)
+def no_local_env_file(tmp_path, monkeypatch):
+    """Keep the developer's own `.env` out of every test."""
+    monkeypatch.setattr(cli, "ENV_DIR", tmp_path)
+
 
 # The dummy source has a shared default and two profiles, `a` and `b`.
 # `credentials` and `items` are sub-tables, but they are not profiles.

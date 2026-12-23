@@ -37,7 +37,7 @@ from dlt.common.pipeline import LoadInfo
 from dlt.extract import DltSource
 from dlt.extract.decorators import DltSourceFactoryWrapper
 
-from ingestion import ledger, logs
+from ingestion import config_errors, ledger, logs
 from ingestion.sources.registry import SOURCES, SourceSpec
 
 ALL = "all"
@@ -176,19 +176,25 @@ def _write_ledger(dest: str, record: ledger.RunRecord) -> None:
             dest,
         )
     except Exception as exc:
+        short = config_errors.short_message(exc)
+        if short:
+            log.debug("[ledger] full error: %s: %s", type(exc).__name__, exc)
         log.error(
             "[ledger] LEDGER WRITE FAILED for %s (run status %s): %s",
             record.pipeline_name,
             record.status,
-            _error_text(exc),
+            short or _error_text(exc),
         )
 
 
 def _log_outcome(
-    name: str, counts: dict[str, int], seconds: float, error: str | None
+    name: str, counts: dict[str, int], seconds: float, exc: BaseException | None
 ) -> None:
-    if error:
-        log.error("[factory] %s failed: %s", name, error)
+    if exc and config_errors.short_message(exc):
+        # The caller prints the short line. dlt's full text is for debugging.
+        log.debug("[factory] %s failed: %s: %s", name, type(exc).__name__, exc)
+    elif exc:
+        log.error("[factory] %s failed: %s", name, _error_text(exc))
     else:
         rows = f"{sum(counts.values()):,}"
         log.info("[factory] %s loaded %s rows in %.1fs", name, rows, seconds)
@@ -227,7 +233,7 @@ def run(  # noqa: PLR0913 - each argument is one CLI option
     collector = logs.collector(logs.progress_name(progress, source))
     started_at = datetime.now(UTC)
     clock = time.monotonic()
-    pipeline = info = error = None
+    pipeline = info = failure = None
     succeeded = False
     if not spec.uses_since:
         if since:
@@ -247,12 +253,12 @@ def run(  # noqa: PLR0913 - each argument is one CLI option
         succeeded = True
         return info
     except BaseException as exc:
-        error = _error_text(exc)
+        failure = exc
         raise
     finally:
         counts = _row_counts(pipeline, started_at)
         seconds = time.monotonic() - clock
-        _log_outcome(name, counts, seconds, error)
+        _log_outcome(name, counts, seconds, failure)
         record = ledger.RunRecord(
             pipeline_name=name,
             source=source,
@@ -261,7 +267,7 @@ def run(  # noqa: PLR0913 - each argument is one CLI option
             started_at=started_at,
             duration_s=round(seconds, 3),
             status="succeeded" if succeeded else "failed",
-            error=error,
+            error=_error_text(failure) if failure else None,
             rows_by_table=counts,
             load_id=_load_id(info),
         )
