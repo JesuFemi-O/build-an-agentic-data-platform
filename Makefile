@@ -3,10 +3,12 @@
 DBT = DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run dbt
 # dbt-check builds into these files, not into data/.
 CI_DIR = $(CURDIR)/transform/target/ci
-CI_ENV = ADP_RAW_DB=$(CI_DIR)/raw.duckdb ADP_ANALYTICS_DB=$(CI_DIR)/analytics.duckdb
+CI_ENV = ADP_RAW_DB=$(CI_DIR)/raw.duckdb ADP_ANALYTICS_DB=$(CI_DIR)/analytics.duckdb \
+	ADP_MARTS_DB=$(CI_DIR)/marts.duckdb
 # dbt-build uses the dev files. The paths in profiles.yml are relative to transform/.
 DATA_DIR ?= $(CURDIR)/data
-DEV_ENV = ADP_RAW_DB=$(DATA_DIR)/raw.duckdb ADP_ANALYTICS_DB=$(DATA_DIR)/analytics.duckdb
+DEV_ENV = ADP_RAW_DB=$(DATA_DIR)/raw.duckdb ADP_ANALYTICS_DB=$(DATA_DIR)/analytics.duckdb \
+	ADP_MARTS_DB=$(DATA_DIR)/marts.duckdb
 
 # Our dbt SQL. Installed packages in transform/dbt_packages are not ours.
 SQL_DIRS = $(wildcard transform/models transform/macros transform/tests)

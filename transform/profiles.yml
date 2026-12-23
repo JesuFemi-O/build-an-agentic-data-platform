@@ -1,7 +1,8 @@
 # dbt connection profiles (ADR 0004, ADR 0013). No secret goes in this file.
 #
-# dev: two local DuckDB files. dbt writes `analytics` and reads `raw`, read-only.
-#   Paths are relative to transform/. ADP_ANALYTICS_DB and ADP_RAW_DB change them.
+# dev: three local DuckDB files. dbt writes `analytics` and `marts`, and reads
+#   `raw`, read-only. Paths are relative to transform/. ADP_ANALYTICS_DB,
+#   ADP_MARTS_DB and ADP_RAW_DB change them.
 # prod: MotherDuck databases with the same names. The token comes from the
 #   MOTHERDUCK_TOKEN env var. Only a prod task runs `--target prod`.
 analytics:
@@ -18,6 +19,8 @@ analytics:
         - path: "{{ env_var('ADP_RAW_DB', '../data/raw.duckdb') }}"
           alias: raw
           read_only: true
+        - path: "{{ env_var('ADP_MARTS_DB', '../data/marts.duckdb') }}"
+          alias: marts
     prod:
       type: duckdb
       path: "md:analytics"
@@ -29,3 +32,4 @@ analytics:
       # The guard in prod is the grants in `warehouse/`: only dlt writes `raw`.
       attach:
         - path: "md:raw"
+        - path: "md:marts"

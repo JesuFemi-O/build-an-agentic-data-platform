@@ -1,4 +1,5 @@
-# The dbt project (ADR 0013). It reads the `raw` database and writes `analytics`.
+# The dbt project (ADR 0013). It reads the `raw` database. It writes staging and
+# intermediate to `analytics`, and the marts to the `marts` database (ADR 0034).
 name: agentic_data_platform
 version: "1.0.0"
 profile: analytics
@@ -16,6 +17,8 @@ flags:
 
 # Schemas are the layer names in `analytics` (ADR 0010).
 # macros/generate_schema_name.sql uses them as they are, with no prefix.
+# Marts get their own database, so a share of the whole database holds only
+# marts. They use the `main` schema, so `marts.fct_orders` resolves.
 models:
   agentic_data_platform:
     staging:
@@ -25,7 +28,8 @@ models:
       +schema: intermediate
       +materialized: view
     marts:
-      +schema: marts
+      +database: marts
+      +schema: main
       +materialized: table
 
 seeds:
