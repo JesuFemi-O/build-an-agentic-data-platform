@@ -1,5 +1,6 @@
 """The prod make targets, read with `make -n`. Nothing runs and nothing connects."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -19,11 +20,26 @@ NEEDS_READ = 'test -n "$MOTHERDUCK_READ_SCALING_TOKEN" ||'
 
 
 def dry_run(target: str) -> list[str]:
-    """Return the commands that `make -n <target>` prints. It runs none of them."""
+    """Return the commands that `make -n <target>` prints. It runs none of them.
+
+    `make check` runs pytest, so this make is nested. GNU make then prints
+    "Entering directory" lines, so the test turns them off and drops them.
+    """
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("MAKEFLAGS", "MAKELEVEL", "MFLAGS")
+    }
     out = subprocess.run(
-        ["make", "-n", target], cwd=ROOT, capture_output=True, text=True, check=True
+        ["make", "-n", "--no-print-directory", target],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
     )
-    return [line for line in out.stdout.splitlines() if line.strip()]
+    lines = out.stdout.splitlines()
+    return [x for x in lines if x.strip() and not x.startswith("make")]
 
 
 def prod_steps() -> list[str]:
