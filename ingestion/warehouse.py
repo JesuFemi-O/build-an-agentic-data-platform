@@ -34,6 +34,9 @@ PRIVATE_DATABASES = ("raw", "analytics")
 # MotherDuck gives every account the public `sample_data` share. It holds no
 # project data, so the reader may see it.
 SAMPLE_SHARE = "sample_data"
+# The org owner's MotherDuck username. It stays out of the public repo, so
+# `apply` reads it from the environment and grants the share to it as well.
+OWNER_USER = "ADP_OWNER_USER"
 # DuckDB's and MotherDuck's own catalogs. They hold no project data.
 BUILTIN_DATABASES = ("memory", "system", "temp", "md_information_schema")
 
@@ -61,6 +64,19 @@ def split_statements(text: str) -> list[str]:
     lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("--")]
     parts = "\n".join(lines).split(";")
     return [p.strip() for p in parts if p.strip()]
+
+
+def owner_grant() -> str | None:
+    """Return the grant of the share to ADP_OWNER_USER, or None if it is unset.
+
+    The name is double-quoted, because usernames can hold `@` or `.`.
+    """
+    user = os.environ.get(OWNER_USER, "").strip()
+    if not user:
+        return None
+    if '"' in user or ";" in user:
+        raise CheckFailed(f"{OWNER_USER} holds a quote or `;`, so it is not a username")
+    return f'grant read on share {SHARE} to user "{user}"'
 
 
 def read_token(name: str) -> str:
@@ -226,8 +242,12 @@ def apply(
     """Run the warehouse SQL as svc_pipeline (token in MOTHERDUCK_TOKEN)."""
     files = sql_files(only)
     try:
+        grant = owner_grant() if only is None else None
         con = connect(read_token(WRITE_TOKEN))
         done = apply_sql(con, files)
+        if grant:
+            con.execute(grant)
+            done.append((OWNER_USER, 1))
     except (CheckFailed, duckdb.Error) as error:
         typer.echo(f"apply failed: {error}", err=True)
         raise typer.Exit(1) from None
