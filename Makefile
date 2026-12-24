@@ -1,4 +1,4 @@
-.PHONY: check lint format-check test format dbt-check dbt-build
+.PHONY: check lint format-check test format dbt-check dbt-build dives-validate dives-preview
 .PHONY: prod prod-tokens prod-databases prod-ingest prod-build prod-warehouse prod-check
 
 DBT = DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run dbt
@@ -14,7 +14,7 @@ DEV_ENV = ADP_RAW_DB=$(DATA_DIR)/raw.duckdb ADP_ANALYTICS_DB=$(DATA_DIR)/analyti
 # Our dbt SQL. Installed packages in transform/dbt_packages are not ours.
 SQL_DIRS = $(wildcard transform/models transform/macros transform/tests)
 
-check: lint format-check test dbt-check
+check: lint format-check test dbt-check dives-validate
 
 lint:
 	uv lock --check
@@ -41,6 +41,39 @@ dbt-check:
 dbt-build:
 	$(DBT) deps
 	$(DEV_ENV) $(DBT) build
+
+# Dives (ADR 0017). The pinned md-blueprints CLI is a dev dependency in pyproject.toml.
+BLUEPRINTS = PYTHONDONTWRITEBYTECODE=1 uv run md-blueprints
+DIVES = $(CURDIR)/dives
+DIVE_PREVIEW = $(DIVES)/.dive-preview
+NO_TOKENS = env -u MOTHERDUCK_TOKEN -u MOTHERDUCK_READ_SCALING_TOKEN
+# The branch name that the rendered preview uses.
+DIVES_BRANCH ?= feature/local
+# Some systems export NAME as the host name. Only NAME= on the command line counts.
+ifeq ($(origin NAME),environment)
+override NAME :=
+endif
+
+# No token and no network. `validate` renders and checks every target, prod too.
+dives-validate:
+	$(NO_TOKENS) $(BLUEPRINTS) validate --root $(DIVES)
+	$(NO_TOKENS) $(BLUEPRINTS) render --root $(DIVES) --branch $(DIVES_BRANCH) > /dev/null
+
+# Local live preview of one Dive: make dives-preview NAME=<package>. Needs Node.js 22.12+.
+# The dev server reads data as svc_reader, with the read scaling token only.
+# The preview app comes from the installed CLI. It stays out of git.
+PREVIEW_APP = uv run python -c 'import md_blueprints, pathlib; \
+	print(pathlib.Path(md_blueprints.__file__).parent / "template_repo" / ".dive-preview")'
+dives-preview:
+	@test -n "$(NAME)" || { echo "usage: make dives-preview NAME=<package>"; exit 1; }
+	@$(NEED_READ) true
+	@test -d $(DIVE_PREVIEW) || cp -R "$$($(PREVIEW_APP))" $(DIVE_PREVIEW)
+	@SOURCE="$$($(BLUEPRINTS) dive-source --root $(DIVES) --blueprints "$(NAME)")" && \
+		echo "export { default, REQUIRED_DATABASES } from \"../../$${SOURCE%.tsx}\";" \
+		> $(DIVE_PREVIEW)/src/dive.tsx
+	cd $(DIVE_PREVIEW) && { test -x node_modules/.bin/vite || npm ci; }
+	cd $(DIVE_PREVIEW) && env -u MOTHERDUCK_TOKEN \
+		VITE_MOTHERDUCK_TOKEN="$$MOTHERDUCK_READ_SCALING_TOKEN" npm run dev
 
 # Prod (ADR 0004, ADR 0011). Only a human runs these, in their own shell.
 # They read the tokens from the environment only and never load a file.

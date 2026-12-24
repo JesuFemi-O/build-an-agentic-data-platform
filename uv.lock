@@ -85,6 +85,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "md-blueprints" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "sqlfluff" },
@@ -103,6 +104,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "md-blueprints", url = "https://github.com/motherduckdb/motherduck-blueprints/releases/download/v0.14.0/md_blueprints-0.14.0-py3-none-any.whl" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },
     { name = "sqlfluff", specifier = ">=3.4" },
@@ -551,6 +553,15 @@ wheels = [
 ]
 
 [[package]]
+name = "json5"
+version = "0.17.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/1f/58a4d7ee466f81bc3c7337036380fc6d49de3afb7855d74f8121b1e89b32/json5-0.17.3.tar.gz", hash = "sha256:8d0278ad34ebaa9c3af76d9519274811830224a2d1cd5af156dbd067f461b8a4", size = 54234, upload-time = "2026-10-09T21:19:28.335Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ae/39/e689b616c4279a821d5842a8a85c1874540f8d58e35028df93f2182120c2/json5-0.17.3-py3-none-any.whl", hash = "sha256:2c8b22a893c35cd6a3c5ccbf1dd1c7d02c25dc1b5897fea658f9bf08c2e05f9a", size = 34809, upload-time = "2026-10-09T21:19:27.357Z" },
+]
+
+[[package]]
 name = "jsonpath-ng"
 version = "1.18.0"
 source = { registry = "https://pypi.org/simple" }
@@ -646,6 +657,40 @@ wheels = [
 msgpack = [
     { name = "msgpack" },
 ]
+
+[[package]]
+name = "md-blueprints"
+version = "0.14.0"
+source = { url = "https://github.com/motherduckdb/motherduck-blueprints/releases/download/v0.14.0/md_blueprints-0.14.0-py3-none-any.whl" }
+dependencies = [
+    { name = "certifi" },
+    { name = "json5" },
+    { name = "packaging" },
+    { name = "pyyaml" },
+]
+wheels = [
+    { url = "https://github.com/motherduckdb/motherduck-blueprints/releases/download/v0.14.0/md_blueprints-0.14.0-py3-none-any.whl", hash = "sha256:989a8905539105402cecd9bd19b0720ea81072c3a45e0b57017dd20e4172b67e" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "certifi", specifier = ">=2024.7.4" },
+    { name = "duckdb", marker = "extra == 'deploy'", specifier = ">=1.4,!=2.0.0,<2.0.2" },
+    { name = "duckdb", marker = "extra == 'dev'", specifier = ">=1.4,!=2.0.0,<2.0.2" },
+    { name = "filelock", marker = "python_full_version >= '3.11' and extra == 'dev'", specifier = ">=4.3.0" },
+    { name = "json5", specifier = ">=0.11" },
+    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
+    { name = "packaging", specifier = ">=24.0" },
+    { name = "pip-audit", marker = "python_full_version >= '3.11' and extra == 'dev'", specifier = ">=2.10" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "pytz", marker = "extra == 'deploy'", specifier = ">=2026.3.post1" },
+    { name = "pytz", marker = "extra == 'dev'", specifier = ">=2026.3.post1" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16" },
+    { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
+    { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
+]
+provides-extras = ["deploy", "dev"]
 
 [[package]]
 name = "mdurl"

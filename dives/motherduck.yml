@@ -1,0 +1,38 @@
+# Blueprints catalog and policy file (ADR 0017). `dives/` is the Blueprints root.
+# Docs: https://github.com/motherduckdb/motherduck-blueprints/blob/v0.14.0/docs/repository-reference.md
+schemaVersion: 1
+requiredCliVersion: ">=0.14.0"
+repository:
+  name: build-an-agentic-data-platform
+
+# One package per folder: dives/<name>/blueprint.yml.
+include:
+  - "*/blueprint.yml"
+
+variables:
+  preview_suffix:
+    description: Branch-scoped suffix for preview names.
+    default: _preview_${target.branch_slug}
+
+# CI deploys both targets as svc_pipeline. The token is the GitHub
+# Environment secret MOTHERDUCK_TOKEN, never a file in the repo.
+targets:
+  preview:
+    mode: preview
+    default: true
+    environment: motherduck-production
+    deployment:
+      tokenEnvVar: MOTHERDUCK_TOKEN
+      identity: svc_pipeline
+    policies:
+      disableSchedules: true
+      cleanup: true
+      requireBranchSlugInDataResources: true
+  prod:
+    mode: production
+    environment: motherduck-production
+    deployment:
+      tokenEnvVar: MOTHERDUCK_TOKEN
+      identity: svc_pipeline
+    variables:
+      preview_suffix: ""
