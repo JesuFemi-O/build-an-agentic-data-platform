@@ -15,7 +15,7 @@ from ingestion import warehouse
 runner = CliRunner()
 WRITE = "md_fake_pipeline_token"
 READ = "md_fake_read_scaling_token"
-SHARE_URL = "md:_share/marts/fake-share-id"
+SHARE_URL = "md:_share/marts_share/fake-share-id"
 MD_ONLY = (
     "install motherduck",
     "load motherduck",
@@ -230,24 +230,24 @@ def test_check_fails_when_the_share_is_empty(fake):
 
 
 def test_check_fails_when_the_reader_has_another_share(fake):
-    fake.shares.append(("analytics_share", "md:_share/analytics/other-id"))
+    fake.shares.append(("analytics_share", "md:_share/analytics_share/other-id"))
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 1
     assert "other shares: ['analytics_share']" in result.output
     assert "other-id" not in result.output
 
 
-def test_check_fails_when_marts_share_comes_from_another_database(fake):
-    fake.shares = [("marts_share", "md:_share/analytics/fake-share-id")]
+def test_check_fails_when_marts_share_has_an_unexpected_url(fake):
+    fake.shares = [("marts_share", "md:_share/other_share/fake-share-id")]
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 1
-    assert "not a share of the `marts` database" in result.output
+    assert "marts_share has an unexpected URL" in result.output
     assert "fake-share-id" not in result.output
 
 
 def test_check_fails_when_marts_is_attached_from_an_old_url(fake):
     fake.add_database("marts", {"main": ["fct_orders"]})
-    fake.share_paths["marts"] = "md:_share/marts/old-share-id"
+    fake.share_paths["marts"] = "md:_share/marts_share/old-share-id"
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 1
     assert "attached from an old URL" in result.output
