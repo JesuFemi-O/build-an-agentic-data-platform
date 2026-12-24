@@ -43,12 +43,14 @@ The `make prod-*` targets read the tokens from the environment only. They never 
 
 1. In MotherDuck, create the service accounts `svc_pipeline` and `svc_reader`.
 2. Create a read/write token for `svc_pipeline` and a read scaling token for `svc_reader`.
-3. Put them in a file outside the repo, for example `~/.config/adp/prod.env`, as `MOTHERDUCK_TOKEN=...` and `MOTHERDUCK_READ_SCALING_TOKEN=...`. Give only your user access to it (`chmod 600`).
+3. Keep each token in its own file outside the repo. Give only your user access to them (`chmod 600`):
+   - `~/.config/adp/prod.env` holds `MOTHERDUCK_TOKEN=...`, the write token.
+   - `~/.config/adp/reader.env` holds `MOTHERDUCK_READ_SCALING_TOKEN=...`, the reader token.
 4. The inbox passwords stay where they are in dev, in `.dlt/secrets.toml`.
 5. In your own shell, run:
 
    ```bash
-   set -a; . ~/.config/adp/prod.env; set +a; make prod
+   set -a; . ~/.config/adp/prod.env; . ~/.config/adp/reader.env; set +a; make prod
    ```
 
    `make prod` runs these targets in order:
@@ -58,10 +60,15 @@ The `make prod-*` targets read the tokens from the environment only. They never 
    - `prod-build`: `dbt build --target prod`.
    - `prod-warehouse`: `apply`. It creates the share and the grant.
    - `prod-check`: `check`.
-6. If `prod-check` cannot attach the share, attach it once as `svc_reader` (see above). Then run `make prod-check` again.
+6. If `prod-check` cannot attach the share, attach it once as `svc_reader` (see above). Then run `make prod-check` again. The check needs the reader token only:
+
+   ```bash
+   set -a; . ~/.config/adp/reader.env; set +a; make prod-check
+   ```
+
 7. If `check` says there is no grant, or the counts are old, wait a few minutes and run `make prod-check` again. Read scaling replicas and automatic share updates can be a few minutes behind.
 
-Later runs use the same command. Every step can run again. A failed step stops the run. Fix it, then run that target and the targets after it.
+Later runs use the same command. Every step is written to run again, but a repeated `grant` is not yet confirmed. A failed step stops the run. Fix it, then run that target and the targets after it.
 
 ## MotherDuck docs
 
