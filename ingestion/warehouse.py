@@ -23,8 +23,9 @@ SHARE = "marts_share"
 # The reader attaches the share under the name of its source database, so
 # `marts.main.fct_orders` reads the same for the reader as for dbt.
 SHARE_ALIAS = "marts"
-# A share URL holds its source database: md:_share/<database>/<id>.
-SHARE_URL_PREFIX = f"md:_share/{SHARE_ALIAS}/"
+# A share URL holds the share name: md:_share/<share>/<id>. It does not name
+# the source database, so check_boundary checks what the share holds.
+SHARE_URL_PREFIX = f"md:_share/{SHARE}/"
 # dbt writes every marts model to the `main` schema of `marts`.
 MARTS_SCHEMA = "main"
 MARTS_PREFIXES = ("fct_", "dim_", "mart_")
@@ -119,7 +120,9 @@ def share_url(con: Any) -> str:
         raise CheckFailed(f"the reader has no grant on {SHARE}. Run `apply` first")
     url = urls[0]
     if not url.startswith(SHARE_URL_PREFIX):
-        raise CheckFailed(f"{SHARE} is not a share of the `{SHARE_ALIAS}` database")
+        raise CheckFailed(
+            f"{SHARE} has an unexpected URL. Expected {SHARE_URL_PREFIX}<id>"
+        )
     return url
 
 
