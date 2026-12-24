@@ -25,9 +25,11 @@ analytics:
       type: duckdb
       path: "md:analytics"
       threads: 4
+      # The MotherDuck extension reads MOTHERDUCK_TOKEN from the environment.
+      # Do not pass it in `settings`: dbt-duckdb sets those after the extension
+      # starts, and DuckDB refuses the token then.
       settings:
         TimeZone: UTC
-        motherduck_token: "{{ env_var('MOTHERDUCK_TOKEN') }}"
       # MotherDuck has no read-only attach, so dbt could write to `md:raw` here.
       # No grant stops it: dbt runs as svc_pipeline, which owns `raw`. The guard
       # is that dbt models write only to `analytics` and `marts`. The `raw`
