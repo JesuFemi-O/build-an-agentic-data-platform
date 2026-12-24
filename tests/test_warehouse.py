@@ -84,6 +84,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(warehouse.duckdb, "connect", lambda *a, **k: con)
     monkeypatch.setenv("MOTHERDUCK_TOKEN", WRITE)
     monkeypatch.setenv("MOTHERDUCK_READ_SCALING_TOKEN", READ)
+    monkeypatch.delenv("ADP_OWNER_USER", raising=False)
     return con
 
 
@@ -145,6 +146,22 @@ def test_apply_connects_with_the_write_token_and_runs_every_statement(fake):
     assert "01_databases.sql: 3 statement(s)" in result.output
     assert "02_marts_share.sql: 1 statement(s)" in result.output
     assert WRITE not in result.output
+
+
+def test_apply_grants_the_share_to_the_owner_when_set(fake, monkeypatch):
+    monkeypatch.setenv("ADP_OWNER_USER", "owner@example.com")
+    result = runner.invoke(warehouse.app, ["apply"])
+    assert result.exit_code == 0, result.output
+    grant = 'grant read on share marts_share to user "owner@example.com"'
+    assert fake.log[-1] == grant
+    assert "ADP_OWNER_USER: 1 statement(s)" in result.output
+
+
+def test_apply_rejects_an_owner_name_with_a_quote(fake, monkeypatch):
+    monkeypatch.setenv("ADP_OWNER_USER", 'x"; drop database raw; --')
+    result = runner.invoke(warehouse.app, ["apply"])
+    assert result.exit_code == 1
+    assert not any("drop" in sql for sql in fake.log)
 
 
 def test_apply_twice_runs_the_same_statements(fake):
