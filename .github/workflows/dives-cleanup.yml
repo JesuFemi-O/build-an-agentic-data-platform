@@ -1,0 +1,73 @@
+# Remove the preview Dives of a PR when the PR closes (ADR 0017).
+# Cleanup finds Dives by their branch-scoped title, so it needs no share URL.
+# The CLI does not delete a name that does not hold the branch slug.
+name: dives-cleanup
+
+on:
+  pull_request:
+    types: [closed]
+    paths:
+      - "dives/**"
+      - ".github/workflows/dives.yml"
+      - ".github/actions/dives-placeholders/**"
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Remove the preview Dives
+    # pull_request runs from a fork get no secrets, and no preview exists for them.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Needs a human approval, as the preview job does (ADR 0033).
+    environment: motherduck-preview
+    permissions:
+      contents: read
+    concurrency:
+      # Shared with the preview job in dives.yml.
+      group: dives-preview-${{ github.head_ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      # The PR manifest knows the Dives that the PR added.
+      - name: Clean up with the PR manifest
+        id: head
+        continue-on-error: true
+        uses: motherduckdb/motherduck-blueprints@4ade70289de068d48b7ac9e88f8eb14d2c47070e # v0.14.0
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+        with:
+          command: cleanup
+          root: dives
+          target: preview
+          branch: ${{ github.head_ref }}
+
+      # The base manifest knows the Dives that the PR deleted.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Clean up with the base manifest
+        if: hashFiles('dives/motherduck.yml') != ''
+        uses: motherduckdb/motherduck-blueprints@4ade70289de068d48b7ac9e88f8eb14d2c47070e # v0.14.0
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+        with:
+          command: cleanup
+          root: dives
+          target: preview
+          branch: ${{ github.head_ref }}
+
+      - name: Report a failed cleanup with the PR manifest
+        if: ${{ always() && steps.head.outcome == 'failure' }}
+        run: |
+          echo "::error::Cleanup with the PR manifest failed. Read its log. Remove the preview Dives in MotherDuck if they remain."
+          exit 1

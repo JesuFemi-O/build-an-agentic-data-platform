@@ -1,0 +1,24 @@
+name: Set the Dive placeholders
+description: >-
+  Replace the placeholders in dives/**/blueprint.yml with the real URL of
+  marts_share and the owner's MotherDuck user. The real values stay out of
+  the public repo. Run it after a checkout of the repo.
+
+inputs:
+  share-url:
+    description: The MARTS_SHARE_URL secret of the job's GitHub Environment.
+    required: true
+  owner-user:
+    description: The ADP_OWNER_USER secret of the job's GitHub Environment.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Replace the placeholders
+      shell: bash
+      env:
+        MARTS_SHARE_URL: ${{ inputs.share-url }}
+        ADP_OWNER_USER: ${{ inputs.owner-user }}
+      # dives/ci.py reads the values from the environment and never prints them.
+      run: python3 dives/ci.py fill-placeholders

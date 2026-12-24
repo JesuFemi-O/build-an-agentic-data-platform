@@ -1,0 +1,220 @@
+# Deploy Dives with MotherDuck Blueprints (ADR 0017). See dives/README.md.
+# A PR from this repo deploys a preview and comments its links. A push to
+# main deploys prod. The Blueprints action is pinned to the v0.14.0 commit.
+# It installs the CLI from that commit, so the CLI is pinned as well.
+name: dives
+
+on:
+  pull_request:
+    paths:
+      - "dives/**"
+      - ".github/workflows/dives.yml"
+      - ".github/actions/dives-placeholders/**"
+  push:
+    branches: [main]
+    paths:
+      - "dives/**"
+      - ".github/workflows/dives.yml"
+      - ".github/actions/dives-placeholders/**"
+  # The first prod deploy, and a retry after a failed one. Main only.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  select:
+    name: Check and select Dives
+    # pull_request runs from a fork get no secrets. This also skips the
+    # jobs after it, so a fork PR never reaches a MotherDuck token.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      packages: ${{ steps.packages.outputs.csv }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate every target
+        uses: motherduckdb/motherduck-blueprints@4ade70289de068d48b7ac9e88f8eb14d2c47070e # v0.14.0
+        with:
+          command: validate
+          root: dives
+
+      # The token is svc_pipeline's, and svc_pipeline can write raw and
+      # analytics. Only Dives that read marts_share may deploy with it. A PR
+      # can edit this check, so the environment's required reviewer is the
+      # control. This check stops mistakes.
+      - name: Allow Dives that read marts only
+        run: |
+          set -euo pipefail
+          # --branch is for the preview target only.
+          md-blueprints render --root dives --target preview --branch guard/check \
+            > "$RUNNER_TEMP/render-preview.json"
+          md-blueprints render --root dives --target prod > "$RUNNER_TEMP/render-prod.json"
+          python3 dives/ci.py check-render "$RUNNER_TEMP"/render-*.json
+
+      - name: Select changed Dives
+        id: changed
+        if: github.event_name == 'pull_request'
+        uses: motherduckdb/motherduck-blueprints@4ade70289de068d48b7ac9e88f8eb14d2c47070e # v0.14.0
+        with:
+          command: changed
+          root: dives
+          args: --base origin/${{ github.base_ref }} --head HEAD --json
+
+      # A preview deploys only the changed packages. Prod deploys every
+      # package. Its plan skips the ones that did not change, so a skipped
+      # or failed push loses nothing.
+      - name: Set the preview package list
+        id: packages
+        if: github.event_name == 'pull_request'
+        env:
+          CHANGED: ${{ steps.changed.outputs.stdout }}
+        run: |
+          set -euo pipefail
+          echo "csv=$(jq -r 'join(",")' <<< "$CHANGED")" >> "$GITHUB_OUTPUT"
+
+  preview:
+    name: Deploy the preview Dives
+    needs: select
+    if: github.event_name == 'pull_request' && needs.select.outputs.packages != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The environment needs a human approval before the job gets the token
+    # (ADR 0033). It holds the same svc_pipeline token as prod.
+    environment: motherduck-preview
+    permissions:
+      contents: read
+    concurrency:
+      # Shared with dives-cleanup.yml, so a cleanup waits for a deploy.
+      group: dives-preview-${{ github.head_ref }}
+      cancel-in-progress: false
+    outputs:
+      report: ${{ steps.report.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/dives-placeholders
+        with:
+          share-url: ${{ secrets.MARTS_SHARE_URL }}
+          owner-user: ${{ secrets.ADP_OWNER_USER }}
+
+      - name: Plan
+        uses: motherduckdb/motherduck-blueprints@4ade70289de068d48b7ac9e88f8eb14d2c47070e # v0.14.0
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+        with:
+          command: plan
+          root: dives
+          target: preview
+          branch: ${{ github.head_ref }}
+          blueprints: ${{ needs.select.outputs.packages }}
+
+      - name: Deploy
+        id: deploy
+        uses: motherduckdb/motherduck-blueprints@4ade70289de068d48b7ac9e88f8eb14d2c47070e # v0.14.0
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+        with:
+          command: deploy
+          root: dives
+          target: preview
+          branch: ${{ github.head_ref }}
+          blueprints: ${{ needs.select.outputs.packages }}
+
+      # The comment job has no MotherDuck secrets. It gets the report with
+      # the share URL and the owner's user removed, because a PR comment is public.
+      - name: Pass the report to the comment job
+        id: report
+        if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
+        env:
+          MARTS_SHARE_URL: ${{ secrets.MARTS_SHARE_URL }}
+          ADP_OWNER_USER: ${{ secrets.ADP_OWNER_USER }}
+          REPORT_FILE: ${{ steps.deploy.outputs.stdout-file }}
+        run: python3 dives/ci.py report "$REPORT_FILE"
+
+  comment:
+    name: Comment the preview links
+    needs: preview
+    if: ${{ !cancelled() && needs.preview.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REPORT: ${{ needs.preview.outputs.report }}
+          RESULT: ${{ needs.preview.result }}
+        with:
+          script: |
+            const marker = '<!-- dives-preview -->';
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const failed = process.env.RESULT !== 'success'
+              ? '**The preview did not deploy.** The job failed, or a human did not approve it. The preview can be missing or incomplete.\n\n'
+              : '';
+            const report = (process.env.REPORT || '').trim() || 'No report. Read the workflow run.';
+            const body = `${marker}\n### Preview Dives\n\n${failed}Workflow run: [log](${run})\n\n${report}`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: context.issue.number, per_page: 100,
+            });
+            const existing = comments.find(c => c.body?.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }
+
+  prod:
+    name: Deploy the prod Dives
+    needs: select
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # This GitHub Environment allows the main branch only and needs a human
+    # approval. The CLI does not read it: it only checks that the
+    # `environment` labels in motherduck.yml match. The real limit is that
+    # preview and prod use the same svc_pipeline token.
+    environment: motherduck-production
+    permissions:
+      contents: read
+    concurrency:
+      group: dives-prod
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/dives-placeholders
+        with:
+          share-url: ${{ secrets.MARTS_SHARE_URL }}
+          owner-user: ${{ secrets.ADP_OWNER_USER }}
+
+      - name: Plan
+        uses: motherduckdb/motherduck-blueprints@4ade70289de068d48b7ac9e88f8eb14d2c47070e # v0.14.0
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+        with:
+          command: plan
+          root: dives
+          target: prod
+
+      - name: Deploy
+        uses: motherduckdb/motherduck-blueprints@4ade70289de068d48b7ac9e88f8eb14d2c47070e # v0.14.0
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+        with:
+          command: deploy
+          root: dives
+          target: prod

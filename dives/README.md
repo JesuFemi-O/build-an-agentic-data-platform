@@ -19,7 +19,8 @@ dives/
 ```
 
 - `motherduck.yml` has two targets. `preview` is the default. It turns schedules off, cleans up when the PR closes, and puts the branch in every preview name. `prod` uses stable names.
-- CI is to deploy both targets as `svc_pipeline`, with the GitHub Environment secret `MOTHERDUCK_TOKEN` (ADR 0017). No token is stored in the repo.
+- `.github/workflows/dives.yml` deploys both targets as `svc_pipeline` (ADR 0017). Preview and cleanup jobs use the GitHub Environment `motherduck-preview`. The prod job uses `motherduck-production`. No token is stored in the repo.
+- `ci.py` holds the CI checks and the placeholder step. `tests/test_dives_ci.py` tests it.
 - Deleting files here does not delete a deployed Dive. Remove it in MotherDuck as well.
 - `wrapped/` holds the Wrapped Dive.
 
@@ -34,7 +35,11 @@ The CLI is `md-blueprints` 0.14.0, a dev dependency in `pyproject.toml`. `uv syn
 5. In `src/dive.tsx`, export `REQUIRED_DATABASES` with the same alias. Deploy replaces it from the manifest.
 6. Run `make dives-validate`.
 
-The marts share comes from `warehouse/`, not from a package here. Blueprints mounts a share that it does not manage with a literal URL: `- url: md:_share/...` and `alias: marts` ([Dives reference](https://github.com/motherduckdb/motherduck-blueprints/blob/v0.14.0/docs/blueprint-yml-reference.md#dives)). The repo is public, so the manifest holds a placeholder URL with a fake id, and the deploy replaces it with the real URL from a secret.
+The marts share comes from `warehouse/`, not from a package here. Blueprints mounts a share that it does not manage with a literal URL: `- url: md:_share/...` and `alias: marts` ([Dives reference](https://github.com/motherduckdb/motherduck-blueprints/blob/v0.14.0/docs/blueprint-yml-reference.md#dives)). The repo is public, so the manifest holds a placeholder URL with a fake id, and the deploy replaces it with the real URL from a secret. The placeholder is `md:_share/marts_share/00000000-0000-0000-0000-000000000000`. CI replaces it with the secret `MARTS_SHARE_URL` before it plans or deploys.
+
+A deployed Dive is private to `svc_pipeline` unless `grants` names readers. If the owner must open a Dive, put `adp-owner-placeholder` in its `grants.users`. CI replaces it with the secret `ADP_OWNER_USER`. CI removes both secret values from the PR comment.
+
+CI deploys a package only if it holds Dives and nothing else, and every Dive reads `marts_share` only. The token can write `raw` and `analytics`, so this check keeps Flights and shares out of these workflows. A PR can edit the check, so it stops mistakes only. The human approval below is the stronger control, with the limit that it describes.
 
 ## Develop a Dive
 
@@ -45,12 +50,48 @@ The marts share comes from `warehouse/`, not from a package here. Blueprints mou
    ```
 
    The first run copies the preview app from the CLI to `dives/.dive-preview/` (ignored by git) and runs `npm ci`. It needs Node.js 22.12 or later. The dev server reads data as `svc_reader`, with `MOTHERDUCK_READ_SCALING_TOKEN`. It never gets the write token.
-2. Open a PR. CI deploys a preview Dive for a teammate to review.
-3. Merge to `main`. CI updates the production Dive.
+2. Open a PR. CI deploys a preview Dive for each changed package and comments the links on the PR. A teammate reviews it. A PR from a fork gets no preview.
+3. Merge to `main`. CI updates the production Dive. Closing the PR removes its preview Dives.
 
 The Blueprints template asks for a read/write token in the local preview, because a read scaling token cannot attach a share. `svc_reader` attaches `marts` once ([warehouse/README.md](../warehouse/README.md)). It is not yet confirmed that the preview then works with the read scaling token.
 
+The local preview needs no share URL. If `REQUIRED_DATABASES` in `src/dive.tsx` has `shareName: "marts_share"` and no `path`, the preview app of CLI 0.14.0 finds the URL by name. It reads `MD_LIST_DATABASE_SHARES()`, then `md_information_schema.shared_with_me`.
+
 After you upgrade `md-blueprints`, delete `dives/.dive-preview/`. The next `make dives-preview` copies the new preview app and runs `npm ci` again.
+
+## One-time setup for CI
+
+A human does these steps once, in GitHub and MotherDuck. Agents do not.
+
+1. Get the URL of `marts_share`. As `svc_reader`, or as the org owner in the MotherDuck UI, run:
+
+   ```sql
+   select url from md_information_schema.shared_with_me where name = 'marts_share';
+   ```
+
+   As `svc_pipeline`, use `from md_information_schema.owned_shares` with the same filter. The URL starts with `md:_share/marts_share/`.
+2. In **Settings > Environments**, create `motherduck-preview` and `motherduck-production`.
+3. In both environments, add yourself under **Required reviewers**.
+4. In `motherduck-production`, set **Deployment branches and tags** to **Selected branches**, and add `main`.
+5. In both environments, add three secrets:
+   - `MOTHERDUCK_TOKEN`: the `svc_pipeline` token.
+   - `MARTS_SHARE_URL`: the URL from step 1.
+   - `ADP_OWNER_USER`: your MotherDuck username, the same value as in `~/.config/adp/prod.env`. It already has read access to `marts_share`. It cannot hold a quote, comma, bracket, colon or newline.
+6. For the first prod deploy, open **Actions > dives > Run workflow** on `main`, and approve the job. Later merges to `main` start the deploy without this step.
+
+Every preview deploy, cleanup and prod deploy waits until you approve it in the run. The jobs hold the `svc_pipeline` write token, which can write `raw` and `analytics`. Agents push branches and can edit these workflows in a PR. ADR 0033 says an agent must never get that token, so a human approves each job that gets it. Before you approve, read the workflow and `dives/` changes in the PR.
+
+The approval has a gap. Agents act on GitHub with your login. An agent with `gh` can approve a pending deployment, or change the environment rules. So the approval protects against collaborators and mistakes. It does not protect against an agent that ignores the rules.
+
+The CLI does not read the GitHub Environment of a job. It only checks that the `environment` labels in `motherduck.yml` match, so both targets keep the label `motherduck-production`. The real limit is that preview and prod use the same token. GitHub gives no environment secrets to `pull_request` runs from a fork.
+
+## Retire a Dive
+
+Deleting `dives/<name>/` does not delete the production Dive.
+
+1. In a PR, set `deploy: false` on the Dive, or delete the package. Merge it.
+2. In MotherDuck, delete the production Dive.
+3. Check that no other Dive or link uses it.
 
 ## Where to start
 
