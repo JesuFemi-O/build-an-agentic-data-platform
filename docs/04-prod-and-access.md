@@ -183,7 +183,7 @@ A program started from your shell inherits the shell's **environment variables**
 
 **Second layer: deny rules.** `.claude/settings.json` tells the coding agent to refuse commands that look like prod, such as `--target prod`. A rule matches text, so a script can get past it. Treat the rules as a catch for mistakes, not a wall.
 
-The rules list `make prod-*`. That pattern does not match the plain `make prod`, so only the first layer stops that command.
+The rules also deny `make prod`, each `make prod-*` target and `ingestion.warehouse apply`, the command that writes shares and grants.
 
 The read scaling token may go in an agent's shell. It belongs to `svc_reader`, which gets the marts share and nothing else from us.
 
