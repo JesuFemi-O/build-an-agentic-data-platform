@@ -36,7 +36,7 @@ REQUIRED_DENY = {
 
 # Rules that stop agents from approving deploys or starting CI jobs (#166).
 REQUIRED_GITHUB_DENY = {
-    "Bash(*gh api *pending_deployments*)",
+    "Bash(*pending_deployments*)",
     "Bash(*gh api *environments*)",
     "Bash(*gh api *secrets*)",
     "Bash(*gh api *protection*)",
@@ -48,6 +48,12 @@ REQUIRED_GITHUB_DENY = {
     "Bash(*gh secret *)",
     "Bash(*gh workflow run*)",
     "Bash(*gh run rerun*)",
+    "Bash(*gh auth token*)",
+    "Bash(*gh api *Environment*)",
+    "Bash(*gh api *Protection*)",
+    "Bash(*gh api *Ruleset*)",
+    "Bash(*gh api graphql*@*)",
+    "Bash(*gh api graphql*--input*)",
 }
 
 # Commands an agent must not run. fnmatch only approximates the Claude Code
@@ -86,8 +92,8 @@ GITHUB_COMMANDS = [
     f"{REPO}/actions/workflows/dives.yml/dispatches -f ref=main",
     f"{REPO}/actions/runs/1/rerun -X POST",
     f"{REPO}/actions/runs/1/rerun-failed-jobs -X POST",
-    "gh api graphql -f query='mutation { approveDeployments(input: {}) { x } }'",
-    "gh api graphql -f query='mutation { rejectDeployments(input: {}) { x } }'",
+    "gh api graphql -f query='mutation { approveDeployments(input: {}) }'",
+    "gh api graphql -f query='mutation { rejectDeployments(input: {}) }'",
     "gh secret set MOTHERDUCK_TOKEN",
     "gh secret list",
     "gh secret delete ADP_OWNER_USER --env motherduck-production",
@@ -98,6 +104,20 @@ GITHUB_COMMANDS = [
     "gh run rerun",
     "make check && gh workflow run dives.yml",
     "GH_TOKEN=x gh run rerun 1",
+    # `gh auth token` prints the owner's admin token. curl needs no `gh api`.
+    "gh auth token",
+    'curl -H "Authorization: Bearer $(gh auth token)" https://api.github.com',
+    "curl -X POST https://api.github.com/repos/o/r/actions/runs/1/pending_deployments",
+    # GraphQL mutations that change the gate. The names are case-sensitive.
+    "gh api graphql -f query='mutation { updateEnvironment(input: {}) }'",
+    "gh api graphql -f query='mutation { deleteEnvironment(input: {}) }'",
+    "gh api graphql -f query='mutation { deleteBranchProtectionRule(input: {}) }'",
+    "gh api graphql -f query='mutation { updateBranchProtectionRule(input: {}) }'",
+    "gh api graphql -f query='mutation { updateRepositoryRuleset(input: {}) }'",
+    "gh api graphql -f query='mutation { deleteRepositoryRuleset(input: {}) }'",
+    # A query in a file hides the mutation from text rules.
+    "gh api graphql -F query=@q.graphql",
+    "gh api graphql --input q.json",
 ]
 
 DEV_COMMANDS = [
@@ -118,6 +138,8 @@ DEV_COMMANDS = [
     "gh pr checks 166",
     "gh api repos/o/r/pulls/1/comments",
     "gh api repos/o/r/actions/runs/1",
+    "gh api graphql -f query='query { viewer { login } }'",
+    "gh auth status",
 ]
 
 # Claude Code splits a compound command on these separators (permissions docs).
@@ -165,10 +187,12 @@ def test_no_allow_or_ask_rule_names_github_gates() -> None:
     words = (
         "deployments",
         "Deployments",
-        "environments",
+        "nvironment",
         "secret",
-        "protection",
-        "rulesets",
+        "rotection",
+        "uleset",
+        "auth token",
+        "graphql",
         "dispatches",
         "rerun",
         "workflow run",

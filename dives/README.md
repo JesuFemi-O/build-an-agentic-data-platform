@@ -81,13 +81,15 @@ A human does these steps once, in GitHub and MotherDuck. Agents do not.
 
 Every preview deploy, cleanup and prod deploy waits until you approve it in the run. The jobs hold the `svc_pipeline` write token, which can write `raw` and `analytics`. Agents push branches and can edit these workflows in a PR. ADR 0033 says an agent must never get that token, so a human approves each job that gets it. Before you approve, read the workflow and `dives/` changes in the PR.
 
-Agents act on GitHub with your login, and your login is a repo admin. So `.claude/settings.json` denies agents the `gh` commands that get past the approval:
+The required reviewer on the `motherduck-preview` and `motherduck-production` environments is the control. Agents act on GitHub with your login, and your login is a repo admin. So an agent could approve a job or remove the reviewer. As a second layer, `.claude/settings.json` denies agents these `gh` commands:
 
-- approve or reject a pending deployment (`gh api *pending_deployments*`, `approveDeployments`, `rejectDeployments`),
-- read or change environments, secrets, branch protection or rulesets (`gh api *environments*`, `*secrets*`, `*protection*`, `*rulesets*`, `gh secret *`),
-- start or rerun a workflow (`gh workflow run`, `gh run rerun`, `gh api *dispatches*`, `*rerun*`).
+- approve or reject a pending deployment (`*pending_deployments*`, `approveDeployments`, `rejectDeployments`),
+- read or change environments, secrets, branch protection or rulesets, with REST or GraphQL (`gh api *environments*`, `*Environment*`, `*secrets*`, `*protection*`, `*Protection*`, `*rulesets*`, `*Ruleset*`, `gh secret *`),
+- print your token (`gh auth token`).
 
-`tests/test_agent_guard.py` tests these rules. Deny rules match command text, so they stop mistakes only. A script or `bash -c` gets past them. The root issue is that agents use an admin login. A human approval protects against an agent that ignores the rules only when agents use a login without admin rights. #163 makes preview deploys use a weaker token.
+The rules also deny starting or rerunning a workflow (`gh workflow run`, `gh run rerun`, `gh api *dispatches*`, `*rerun*`). These jobs still wait for your approval, but an agent cannot add them.
+
+`tests/test_agent_guard.py` tests these rules. Deny rules match command text, so they stop mistakes only. A GraphQL query read from a file is denied (`gh api graphql` with `@` or `--input`), but a script or `bash -c` gets past every rule. The root issue is that agents use an admin login. The approval protects against an agent that ignores the rules only when agents use a login without admin rights. #163 makes preview deploys use a weaker token.
 
 The CLI does not read the GitHub Environment of a job. It only checks that the `environment` labels in `motherduck.yml` match, so both targets keep the label `motherduck-production`. The real limit is that preview and prod use the same token. GitHub gives no environment secrets to `pull_request` runs from a fork.
 
