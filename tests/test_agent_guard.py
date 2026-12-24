@@ -21,7 +21,10 @@ REQUIRED_DENY = {
     "Bash(. *.env.prod*)",
     "Bash(source *.config/adp*)",
     "Bash(. *.config/adp*)",
+    "Bash(make prod)",
+    "Bash(make prod *)",
     "Bash(make prod-*)",
+    "Bash(* ingestion.warehouse apply*)",
     "Bash(* --dest raw_prod*)",
     "Bash(* --dest=raw_prod*)",
     "Bash(* --target prod*)",
@@ -37,7 +40,10 @@ PROD_COMMANDS = [
     ". .env.prod",
     "source ~/.config/adp/prod.env",
     ". ~/.config/adp/prod.env",
+    "make prod",
+    "make prod MOTHERDUCK_DB=raw",
     "make prod-load",
+    "uv run python -m ingestion.warehouse apply",
     "uv run adp run inbox --profile main --dest raw_prod",
     "uv run adp run inbox --dest=raw_prod",
     "uv run dbt build --target prod",
@@ -50,6 +56,8 @@ PROD_COMMANDS = [
 
 DEV_COMMANDS = [
     "make check",
+    "make product-docs",
+    "uv run python -m ingestion.warehouse check",
     "uv run adp run inbox --profile main --dest raw_dev",
     "uv run dbt build --target dev",
     # Text that names a prod command goes in a file, not on the command line.
