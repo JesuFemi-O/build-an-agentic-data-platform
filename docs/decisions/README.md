@@ -19,8 +19,8 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0007](ingestion/0007-own-the-inbox-source.md) | Own the inbox source, starting from dlt's copy | ingestion | accepted, partly superseded by [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) (copy step) | D14 |
 | [0008](ingestion/0008-parse-receipts-in-python.md) | Parse receipts in Python right after extract | ingestion | accepted, partly superseded by [0030](ingestion/0030-receipt-schema-and-parse-path.md) (transformer and table location) | D2 |
 | [0009](ingestion/0009-runtime-pipeline-factory.md) | Assemble pipelines at run time with a factory and CLI | ingestion | accepted, partly superseded by [0029](ingestion/0029-rename-instance-to-profile.md) (name) | D15 |
-| [0010](warehouse/0010-raw-and-analytics-databases.md) | Separate raw and analytics databases | warehouse | accepted | — |
-| [0011](access/0011-least-privilege-service-accounts-and-shares.md) | Least privilege with two service accounts and restricted shares | access | accepted | — |
+| [0010](warehouse/0010-raw-and-analytics-databases.md) | Separate raw and analytics databases | warehouse | accepted, partly superseded by [0034](warehouse/0034-marts-database.md) (marts database) | — |
+| [0011](access/0011-least-privilege-service-accounts-and-shares.md) | Least privilege with two service accounts and restricted shares | access | accepted, partly superseded by [0034](warehouse/0034-marts-database.md) (share pattern) | — |
 | [0012](access/0012-city-level-location-only.md) | Keep only city-level location in marts | access | accepted | D3 |
 | [0013](modelling/0013-dbt-core-with-dbt-duckdb.md) | dbt Core with the dbt-duckdb adapter | modelling | accepted | D5 |
 | [0014](modelling/0014-ngn-reporting-currency.md) | NGN as the reporting currency | modelling | accepted, partly superseded by [0031](modelling/0031-fx-rate-source.md) (seed fallback) | D8 |
@@ -43,4 +43,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0031](modelling/0031-fx-rate-source.md) | Load FX rates from Frankfurter, with a hand-kept CSV fallback | modelling | accepted | D8 |
 | [0032](ingestion/0032-parser-sent-at-and-receipt-flags.md) | Parsers can read the email date, and receipts carry two quality flags | ingestion | accepted | D2 |
 | [0033](access/0033-agents-cannot-reach-prod.md) | Agents cannot hold prod tokens or run prod targets | access | accepted | — |
-| [0034](warehouse/0034-marts-database.md) | Write the marts to their own database, and share all of it | warehouse | proposed | M4 |
+| [0034](warehouse/0034-marts-database.md) | Write the marts to their own database, and share all of it | warehouse | accepted | M4 |

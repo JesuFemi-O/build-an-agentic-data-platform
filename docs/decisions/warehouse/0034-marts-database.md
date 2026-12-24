@@ -1,7 +1,7 @@
 ---
 id: "0034"
 title: Write the marts to their own database, and share all of it
-status: proposed
+status: accepted
 date: 2026-12-24
 domain: warehouse
 supersedes: ["0010", "0011"]  # only the `marts` schema in 0010 and the share pattern in 0011
