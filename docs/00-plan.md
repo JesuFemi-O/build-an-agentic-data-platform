@@ -207,16 +207,18 @@ raw                       ← written only by dlt
 
 analytics                 ← written only by dbt
   ├─ staging                1:1 with raw tables, renamed, typed, PII removed
-  ├─ intermediate           business logic: dedupe, currency, joins
-  └─ marts                  what humans and agents are allowed to read
+  └─ intermediate           business logic: dedupe, currency, joins
+
+marts                     ← written only by dbt (ADR 0034)
+  └─ main                   what humans and agents are allowed to read
 ```
 
-So `raw` and `analytics` are **databases**, and `staging`, `intermediate` and `marts` are **schemas** inside `analytics`. Why two databases and not one?
+So `raw`, `analytics` and `marts` are **databases**, and `staging` and `intermediate` are **schemas** inside `analytics`. The marts live in `marts.main`, so a reader writes `marts.main.fct_orders`. Why separate databases?
 
-- **Different writers.** dlt owns `raw`, dbt owns `analytics`. Each can be dropped and rebuilt on its own (rebuilding `analytics` from `raw` is exactly what C3 "replay without re-ingest" means).
-- **Sharing is per database.** A MotherDuck share is created `FROM` one database, then narrowed with a pattern. So the reader only ever gets `CREATE SHARE marts_share FROM analytics (INCLUDE_PATTERN 'marts.*', ACCESS RESTRICTED)`, and `raw` is never in any share.
+- **Different writers.** dlt owns `raw`, dbt owns `analytics` and `marts`. Each can be dropped and rebuilt on its own (rebuilding `analytics` from `raw` is exactly what C3 "replay without re-ingest" means).
+- **Sharing is per database.** A MotherDuck share is created `FROM` one database. A pattern can narrow it, but only on a Business plan. So the marts get their own database, and the reader gets `CREATE SHARE marts_share FROM marts (ACCESS RESTRICTED, ...)`. `raw` and `analytics` are never in any share (ADR 0034).
 
-Locally we mirror this with **two files**, `data/raw.duckdb` and `data/analytics.duckdb`, attached under the same names. A dbt model then says `raw.inbox.emails` in dev and in prod, so nothing changes between environments except the connection.
+Locally we mirror this with **three files**, `data/raw.duckdb`, `data/analytics.duckdb` and `data/marts.duckdb`, attached under the same names. A dbt model then says `raw.inbox.emails` in dev and in prod, so nothing changes between environments except the connection.
 
 ### 5.3 Why layers at all?
 
@@ -299,7 +301,7 @@ build-an-agentic-data-platform/
 
 - A **service account** is a non-human user. The free Lite plan allows **two**, which is exactly why we have two. In a bigger setup we would split `svc_ingest` from `svc_transform`.
 - Tokens come in two kinds: **read/write**, and **read scaling** (read-only, routed to separate compute). Agents and apps only ever get read scaling tokens.
-- A token can reach every database its account can reach. So the real boundary is the account: `svc_pipeline` *owns* `raw` and `analytics`, and `svc_reader` only receives a **share** of the `marts` schema (`INCLUDE_PATTERN 'marts.*'`, see 5.2). One catch for later: shares with patterns don't work on DuckLake databases, which matters if we pick up C17. It can't see raw email bodies even if someone asks an agent nicely.
+- A token can reach every database its account can reach. So the real boundary is the account: `svc_pipeline` *owns* `raw`, `analytics` and `marts`, and `svc_reader` only receives a **share** of the whole `marts` database (see 5.2, ADR 0034). A whole-database share needs no pattern, so it works on the free plan and on DuckLake. It can't see raw email bodies even if someone asks an agent nicely.
 - **Shares are the only way to give another identity access to data.** MotherDuck has no `GRANT ... ON DATABASE`. A role's data permissions are literally "which shares can it read", and shares are read-only. Only a database's owner can write to it, which is why dlt and dbt both run as `svc_pipeline`.
 - **Restricted shares plus a grant** is the documented pattern: `CREATE SHARE ... (ACCESS RESTRICTED)`, then `GRANT READ ON SHARE marts_share TO USER svc_reader`, then the reader runs `ATTACH`. (`ACCESS ORGANIZATION` would open it to everyone in the org, and `UNRESTRICTED` to anyone with the link.)
 - **Free plan catch:** custom roles (`CREATE ROLE`, `GRANT ... TO ROLE`) are Business and Enterprise features. On the free plan we grant shares straight to users. We'll still write the SQL so that moving to roles later is a one-line change, and teach the role-based version as "what you'd do in a team".
@@ -507,7 +509,7 @@ Each milestone ends with something you can show, a teaching note in `docs/`, and
 | M1 | **Pipeline framework + inbox source**: registry, named destinations, factory with derived pipeline names, Typer CLI, run ledger; inbox source reworked per D14, one profile per inbox, incremental + `--since` backfill | `dp run inbox --profile all --dest raw_dev` loads every Uber and Glovo email; a second run loads only new ones; `dp runs` shows both; a small CSV loads through the same CLI with the core `filesystem` source, proving the source contract [C1, C2, C13, C15] | 2.5h |
 | M2 | **Parsers + FX**: pure parser per template, fixtures, `parsed_receipts` transformer, parser failure table, sender-to-parser routing; `fx_rates` loaded | 95%+ of emails parse, failures listed, adding a sender is one module + one line [C6, C15] | 2h |
 | M3 | **Model**: dbt staging, intermediate (dedupe, FX), marts, tests, unit tests in CI, source freshness, docs | `dbt build` green on dev, `mart_wrapped` has real numbers for each year, rebuilding from raw needs no re-ingest [C3, C5, C6] | 2h |
-| M4 | **Prod + access**: `raw` and `analytics` on MotherDuck owned by `svc_pipeline`; restricted share of `marts.*` granted to `svc_reader`; SQL in `warehouse/` | Same commands with `--dest raw_prod` / `--target prod`; `svc_reader` reads marts and can't see `raw` [C4, C7, C8] | 1h |
+| M4 | **Prod + access**: `raw`, `analytics` and `marts` on MotherDuck owned by `svc_pipeline`; restricted share of the `marts` database granted to `svc_reader`; SQL in `warehouse/` | Same commands with `--dest raw_prod` / `--target prod`; `svc_reader` reads marts and can't see `raw` [C4, C7, C8] | 1h |
 | M5 | **Dive as code**: Blueprints layout, first Dive, PR preview, merge to prod | A PR shows a preview link, merging updates the Dive [C9] | 1.5h |
 | M6 | **Agents + schedule**: MCP with the reader token, GitHub Actions cron running `dp run` + `dbt build` against prod, one Flight run on demand | An agent answers "what was my top restaurant in 2026?" from marts only; the data refreshes daily with the laptop closed [C10, C11, C12] | 1h |
 | | | **Total** | **~11h** |
