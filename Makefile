@@ -1,5 +1,5 @@
 .PHONY: check lint format-check test format dbt-check dbt-build
-.PHONY: prod prod-databases prod-ingest prod-build prod-warehouse prod-check
+.PHONY: prod prod-tokens prod-databases prod-ingest prod-build prod-warehouse prod-check
 
 DBT = DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run dbt
 # dbt-check builds into these files, not into data/.
@@ -55,7 +55,11 @@ WAREHOUSE = uv run python -m ingestion.warehouse
 
 # The steps run in this order, one at a time.
 .NOTPARALLEL: prod
-prod: prod-databases prod-ingest prod-build prod-warehouse prod-check
+prod: prod-tokens prod-databases prod-ingest prod-build prod-warehouse prod-check
+
+# Both tokens are set before any step connects.
+prod-tokens:
+	$(NEED_WRITE) $(NEED_READ) true
 
 # dlt and dbt do not create MotherDuck databases, so this runs first.
 prod-databases:

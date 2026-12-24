@@ -52,12 +52,14 @@ The `make prod-*` targets read the tokens from the environment only. They never 
    ```
 
    `make prod` runs these targets in order:
+   - `prod-tokens`: stops the run if `MOTHERDUCK_TOKEN` or `MOTHERDUCK_READ_SCALING_TOKEN` is empty.
    - `prod-databases`: creates `raw`, `analytics` and `marts`. dlt and dbt do not create them.
    - `prod-ingest`: `adp run` for `inbox` (every profile), `receipts` and `fx_rates`, with `--dest raw_prod`.
    - `prod-build`: `dbt build --target prod`.
    - `prod-warehouse`: `apply`. It creates the share and the grant.
    - `prod-check`: `check`.
 6. If `prod-check` cannot attach the share, attach it once as `svc_reader` (see above). Then run `make prod-check` again.
+7. If `check` says there is no grant, or the counts are old, wait a few minutes and run `make prod-check` again. Read scaling replicas and automatic share updates can be a few minutes behind.
 
 Later runs use the same command. Every step can run again. A failed step stops the run. Fix it, then run that target and the targets after it.
 

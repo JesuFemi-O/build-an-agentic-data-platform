@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STEPS = [
+    "true",
     "ingestion.warehouse apply --only databases",
     "adp run inbox --profile all --dest raw_prod",
     "adp run receipts --dest raw_prod",
@@ -43,8 +44,15 @@ def test_prod_steps_never_load_a_file():
         assert " . " not in line and "source " not in line
 
 
+def test_prod_checks_both_tokens_before_any_step():
+    first = prod_steps()[0]
+    assert first.startswith(NEEDS_WRITE)
+    assert NEEDS_READ in first
+    assert first.endswith("true")
+
+
 def test_each_step_stops_first_if_its_token_is_missing():
-    *writers, reader = prod_steps()
+    _, *writers, reader = prod_steps()
     assert all(line.startswith(NEEDS_WRITE) for line in writers)
     assert reader.startswith(NEEDS_READ)
 
