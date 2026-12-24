@@ -206,9 +206,10 @@ To see the steps before you run them, ask `make` for a **dry run**. The `-n` fla
 make -n prod
 ```
 
-The output is long, so we cut the token guard at the start of each line to `...`:
+The output is long, so we cut the token guards at the start of each line to `...`:
 
 ```text
+... true
 ... uv run python -m ingestion.warehouse apply --only databases
 ... DESTINATION__RAW_PROD__CREDENTIALS__DATABASE=raw uv run adp run inbox --profile all --dest raw_prod
 ... DESTINATION__RAW_PROD__CREDENTIALS__DATABASE=raw uv run adp run receipts --dest raw_prod
@@ -227,10 +228,11 @@ set -a; . ~/.config/adp/prod.env; . ~/.config/adp/reader.env; set +a; make prod
 
 `set -a` tells the shell to export every variable that it sets next. Each `.` command reads one file. `set +a` stops the automatic export. `make` then reads the tokens from the environment and never loads a file itself. Close the terminal when you finish, so the tokens go away.
 
-`make prod` runs five targets in order, and stops at the first failure:
+`make prod` runs six targets in order, and stops at the first failure:
 
 | Target | What it does | Token |
 | --- | --- | --- |
+| `prod-tokens` | Stops if either token is empty, before any step connects | both |
 | `prod-databases` | Creates the three databases | read/write |
 | `prod-ingest` | Loads `inbox`, `receipts` and `fx_rates` into `raw` | read/write |
 | `prod-build` | Runs `dbt build --target prod` | read/write |
@@ -255,7 +257,13 @@ Attach the share with that URL:
 attach '<share url>' as marts;
 ```
 
-Keep the URL private. Delete the short-lived token if you made one. Then run `make prod-check` again, in a shell that holds the tokens. **We will confirm on the first run** that the read scaling token then sees the attached share.
+Keep the URL private. Delete the short-lived token if you made one. Then run the check again. It needs the reader token only:
+
+```bash
+set -a; . ~/.config/adp/reader.env; set +a; make prod-check
+```
+
+If it says that there is no grant, or the counts look old, wait a few minutes and run it again. Read scaling copies and share updates can be behind. **We will confirm on the first run** that the read scaling token sees the attached share.
 
 ## 9. The check
 
@@ -263,22 +271,25 @@ A grant that looks right can still be wrong. `make prod-check` logs in as `svc_r
 
 It fails in these cases:
 
-- The reader has no grant on `marts_share`.
+- The reader has no grant on `marts_share`, or that share does not come from the `marts` database.
+- The reader has another share. MotherDuck's public `sample_data` share is allowed.
 - The reader can see a database named `raw` or `analytics`.
+- The reader can see another database that holds tables or views. An empty default database, such as `my_db`, is allowed.
+- `marts` is still attached from an old share URL.
 - The share holds a table outside `marts.main`, or without the prefix `fct_`, `dim_` or `mart_`.
 - The share holds no tables.
 
 This is the heart of it, in `ingestion/warehouse.py`:
 
 ```python
-seen = sorted(set(PRIVATE_DATABASES) & _databases(con))
+seen = sorted(set(PRIVATE_DATABASES) & attached)
 if seen:
     raise CheckFailed(f"the reader can see the databases {seen}")
 ```
 
 On success, it prints a row count for each mart and a final line that starts with `ok:`. It prints no row values.
 
-The check has a limit. It looks for the names `raw` and `analytics`. It would not notice private data that someone shared under another name.
+The check has a limit. It looks at `svc_reader` only, and only when you run it. Run it again after any change to shares or grants.
 
 The tests run the same checks with no network. They replace the MotherDuck connection with a fake:
 
@@ -289,7 +300,7 @@ uv run pytest tests/test_warehouse.py tests/test_prod_targets.py
 The last line of the output was:
 
 ```text
-============================== 24 passed in 0.54s ==============================
+============================== 32 passed in 0.69s ==============================
 ```
 
 ## 10. How to defend each decision
@@ -306,7 +317,7 @@ The last line of the output was:
 
 **Why does a human run prod?** A mistake there reaches real data and real readers.
 
-**What can still be wrong?** A person can grant another share by hand. A shell with the write token can start an agent. A script that an agent runs can read a token file. Nothing in this note has run against MotherDuck yet.
+**What can still be wrong?** A person can grant another share by hand, and you only learn this at the next check. A shell with the write token can start an agent. A script that an agent runs can read a token file. Nothing in this note has run against MotherDuck yet.
 
 ## What you learned
 
