@@ -4,6 +4,8 @@
 
 Dives as code. A Dive is an interactive MotherDuck dashboard, written in React and SQL. It reads `marts` only.
 
+Read [DESIGN.md](DESIGN.md) before you build or edit a Dive.
+
 ## How it is organised
 
 The layout follows MotherDuck Blueprints ([ADR 0017](../docs/decisions/serving/0017-dives-as-code-with-blueprints.md)). `dives/` is the Blueprints root:
