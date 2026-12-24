@@ -37,6 +37,39 @@ A read scaling token cannot attach a database. The first attach of the share nee
 
 Tests replace the DuckDB connection, so CI never connects to MotherDuck.
 
+## First prod run
+
+The `make prod-*` targets read the tokens from the environment only. They never load a file, so the tokens stay outside the repo. Each target stops with a short message if its token is not set. The targets set the `raw_prod` database to `raw`. dbt `--target prod` reads `raw` and builds `analytics` and `marts` (`transform/profiles.yml`).
+
+1. In MotherDuck, create the service accounts `svc_pipeline` and `svc_reader`.
+2. Create a read/write token for `svc_pipeline` and a read scaling token for `svc_reader`.
+3. Keep each token in its own file outside the repo. Give only your user access to them (`chmod 600`):
+   - `~/.config/adp/prod.env` holds `MOTHERDUCK_TOKEN=...`, the write token.
+   - `~/.config/adp/reader.env` holds `MOTHERDUCK_READ_SCALING_TOKEN=...`, the reader token.
+4. The inbox passwords stay where they are in dev, in `.dlt/secrets.toml`.
+5. In your own shell, run:
+
+   ```bash
+   set -a; . ~/.config/adp/prod.env; . ~/.config/adp/reader.env; set +a; make prod
+   ```
+
+   `make prod` runs these targets in order:
+   - `prod-tokens`: stops the run if `MOTHERDUCK_TOKEN` or `MOTHERDUCK_READ_SCALING_TOKEN` is empty.
+   - `prod-databases`: creates `raw`, `analytics` and `marts`. dlt and dbt do not create them.
+   - `prod-ingest`: `adp run` for `inbox` (every profile), `receipts` and `fx_rates`, with `--dest raw_prod`.
+   - `prod-build`: `dbt build --target prod`.
+   - `prod-warehouse`: `apply`. It creates the share and the grant.
+   - `prod-check`: `check`.
+6. If `prod-check` cannot attach the share, attach it once as `svc_reader` (see above). Then run `make prod-check` again. The check needs the reader token only:
+
+   ```bash
+   set -a; . ~/.config/adp/reader.env; set +a; make prod-check
+   ```
+
+7. If `check` says there is no grant, or the counts are old, wait a few minutes and run `make prod-check` again. Read scaling replicas and automatic share updates can be a few minutes behind.
+
+Later runs use the same command. Every step is written to run again, but a repeated `grant` is not yet confirmed. A failed step stops the run. Fix it, then run that target and the targets after it.
+
 ## MotherDuck docs
 
 - [CREATE DATABASE](https://motherduck.com/docs/sql-reference/motherduck-sql-reference/create-database/)

@@ -1,6 +1,7 @@
 # Named destinations (ADR 0009). Type only: credentials never go in this file.
 # raw_dev gets its path from DESTINATION__RAW_DEV__CREDENTIALS (or secrets.toml).
-# raw_prod reads MOTHERDUCK_TOKEN.
+# raw_prod reads MOTHERDUCK_TOKEN. It loads the MotherDuck database `raw`: the
+# `make prod-*` targets set DESTINATION__RAW_PROD__CREDENTIALS__DATABASE=raw.
 
 [destination.raw_dev]
 destination_type = "duckdb"
