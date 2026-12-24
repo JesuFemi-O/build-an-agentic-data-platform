@@ -38,12 +38,14 @@ class Rows:
 class FakeMotherDuck:
     """A real DuckDB connection that fakes the MotherDuck statements."""
 
-    def __init__(self, granted=True, can_attach=True, marts=("fct_orders",)):
+    def __init__(self, can_attach=True, marts=("fct_orders",)):
         self.real = duckdb.connect()
         self.log: list[str] = []
-        self.granted = granted
+        self.shares = [("marts_share", SHARE_URL)]
         self.can_attach = can_attach
         self.marts = marts
+        # MotherDuck paths of attached shares, by alias.
+        self.share_paths: dict[str, str] = {}
 
     def execute(self, sql, params=None):
         self.log.append(sql)
@@ -51,7 +53,10 @@ class FakeMotherDuck:
         if low.startswith(MD_ONLY):
             return Rows([])
         if "md_information_schema.shared_with_me" in low:
-            return Rows([(SHARE_URL,)] if self.granted else [])
+            return Rows(sorted(self.shares))
+        if "from duckdb_databases()" in low:
+            rows = self.real.execute(sql, params).fetchall()
+            return Rows([(name, self.share_paths.get(name, p)) for name, p in rows])
         if low.startswith(f"attach '{SHARE_URL}'"):
             return self._attach_share()
         return self.real.execute(sql, params)
@@ -182,7 +187,7 @@ def test_check_reuses_an_attached_share(fake):
 
 
 def test_check_fails_without_a_grant(fake):
-    fake.granted = False
+    fake.shares = []
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 1
     assert "no grant on marts_share" in result.output
@@ -222,3 +227,34 @@ def test_check_fails_when_the_share_is_empty(fake):
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 1
     assert "no tables in marts" in result.output
+
+
+def test_check_fails_when_the_reader_has_another_share(fake):
+    fake.shares.append(("analytics_share", "md:_share/analytics/other-id"))
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 1
+    assert "other shares: ['analytics_share']" in result.output
+    assert "other-id" not in result.output
+
+
+def test_check_fails_when_marts_share_comes_from_another_database(fake):
+    fake.shares = [("marts_share", "md:_share/analytics/fake-share-id")]
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 1
+    assert "not a share of the `marts` database" in result.output
+    assert "fake-share-id" not in result.output
+
+
+def test_check_fails_when_marts_is_attached_from_an_old_url(fake):
+    fake.add_database("marts", {"main": ["fct_orders"]})
+    fake.share_paths["marts"] = "md:_share/marts/old-share-id"
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 1
+    assert "attached from an old URL" in result.output
+
+
+def test_check_accepts_marts_attached_from_the_current_url(fake):
+    fake.add_database("marts", {"main": ["fct_orders"]})
+    fake.share_paths["marts"] = SHARE_URL
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 0, result.output

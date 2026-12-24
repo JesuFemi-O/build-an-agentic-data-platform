@@ -21,8 +21,10 @@ WRITE_TOKEN = "MOTHERDUCK_TOKEN"
 READ_TOKEN = "MOTHERDUCK_READ_SCALING_TOKEN"
 SHARE = "marts_share"
 # The reader attaches the share under the name of its source database, so
-# `marts.fct_orders` reads the same for the reader as for dbt.
+# `marts.main.fct_orders` reads the same for the reader as for dbt.
 SHARE_ALIAS = "marts"
+# A share URL holds its source database: md:_share/<database>/<id>.
+SHARE_URL_PREFIX = f"md:_share/{SHARE_ALIAS}/"
 # dbt writes every marts model to the `main` schema of `marts`.
 MARTS_SCHEMA = "main"
 MARTS_PREFIXES = ("fct_", "dim_", "mart_")
@@ -94,19 +96,29 @@ def apply_sql(con: Any, files: list[Path]) -> list[tuple[str, int]]:
     return done
 
 
-def _share_url(con: Any) -> str:
+def share_url(con: Any) -> str:
+    """Return the URL of the reader's only share. Fail on any other share.
+
+    A second share, for example of `analytics`, could expose staging data,
+    so the reader must hold `marts_share` of `marts` and nothing else.
+    """
     rows = con.execute(
-        "select url from md_information_schema.shared_with_me where name = ?",
-        [SHARE],
+        "select name, url from md_information_schema.shared_with_me order by all"
     ).fetchall()
+    others = [name for name, _ in rows if name != SHARE]
+    if others:
+        raise CheckFailed(f"the reader has other shares: {others}")
     if not rows:
         raise CheckFailed(f"the reader has no grant on {SHARE}. Run `apply` first")
-    return rows[0][0]
+    url = rows[0][1]
+    if not url.startswith(SHARE_URL_PREFIX):
+        raise CheckFailed(f"{SHARE} is not a share of the `{SHARE_ALIAS}` database")
+    return url
 
 
-def _databases(con: Any) -> set[str]:
-    rows = con.execute("select database_name from duckdb_databases()").fetchall()
-    return {r[0] for r in rows}
+def _databases(con: Any) -> dict[str, str | None]:
+    rows = con.execute("select database_name, path from duckdb_databases()")
+    return dict(rows.fetchall())
 
 
 def attach_share(con: Any) -> None:
@@ -115,8 +127,17 @@ def attach_share(con: Any) -> None:
     A read scaling token cannot attach. The first attach needs a read/write
     token of the reader, once (see warehouse/README.md).
     """
-    url = _share_url(con)
-    if SHARE_ALIAS in _databases(con):
+    url = share_url(con)
+    attached = _databases(con)
+    if SHARE_ALIAS in attached:
+        path = attached[SHARE_ALIAS] or ""
+        # An old URL stops working after the owner recreates the share.
+        if path.startswith("md:_share/") and path != url:
+            raise CheckFailed(
+                f"`{SHARE_ALIAS}` is attached from an old URL of {SHARE}. "
+                "Detach it, then attach the new URL with a read/write token "
+                "of svc_reader"
+            )
         return
     try:
         con.execute(f"attach '{url}' as {SHARE_ALIAS}")
@@ -141,7 +162,7 @@ def visible_tables(con: Any, database: str) -> list[tuple[str, str]]:
 
 def check_boundary(con: Any) -> list[str]:
     """Return the marts tables. Fail if the reader sees more than the marts."""
-    seen = sorted(set(PRIVATE_DATABASES) & _databases(con))
+    seen = sorted(set(PRIVATE_DATABASES) & set(_databases(con)))
     if seen:
         raise CheckFailed(f"the reader can see the databases {seen}")
     tables = visible_tables(con, SHARE_ALIAS)

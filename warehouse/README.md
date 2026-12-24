@@ -31,7 +31,7 @@ uv run python -m ingestion.warehouse check                  # as svc_reader
 ```
 
 - `apply` connects with `MOTHERDUCK_TOKEN`, the read/write token of `svc_pipeline`.
-- `check` connects with `MOTHERDUCK_READ_SCALING_TOKEN`, the read scaling token of `svc_reader`. It attaches the share as `marts` if needed. It prints the row count of each marts table. It fails if the reader can see `raw` or `analytics`, or if the share holds a table that is not a marts model (`fct_`, `dim_` or `mart_` in `main`).
+- `check` connects with `MOTHERDUCK_READ_SCALING_TOKEN`, the read scaling token of `svc_reader`. It attaches the share as `marts` if needed. It prints the row count of each marts table. It fails if the reader can see `raw` or `analytics`, or if the share holds a table that is not a marts model (`fct_`, `dim_` or `mart_` in `main`). It also fails if the reader has any share other than `marts_share`, or if `marts_share` does not come from the `marts` database.
 
 A read scaling token cannot attach a database. The first attach of the share needs a read/write token of `svc_reader`, once. Impersonate `svc_reader` in the MotherDuck UI, or use a short-lived read/write token, and run `ATTACH '<share url>' AS marts`. Get the URL from `FROM md_information_schema.shared_with_me`.
 
