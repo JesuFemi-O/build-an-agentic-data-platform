@@ -19,7 +19,8 @@ dives/
 ```
 
 - `motherduck.yml` has two targets. `preview` is the default. It turns schedules off, cleans up when the PR closes, and puts the branch in every preview name. `prod` uses stable names.
-- `.github/workflows/dives.yml` deploys both targets as `svc_pipeline`, from the GitHub Environment `motherduck-production` (ADR 0017). No token is stored in the repo.
+- `.github/workflows/dives.yml` deploys both targets as `svc_pipeline` (ADR 0017). Preview and cleanup jobs use the GitHub Environment `motherduck-preview`. The prod job uses `motherduck-production`. No token is stored in the repo.
+- `ci.py` holds the CI checks and the placeholder step. `tests/test_dives_ci.py` tests it.
 - Deleting files here does not delete a deployed Dive. Remove it in MotherDuck as well.
 - `wrapped/` holds the Wrapped Dive.
 
@@ -38,7 +39,7 @@ The marts share comes from `warehouse/`, not from a package here. Blueprints mou
 
 A deployed Dive is private to `svc_pipeline` unless `grants` names readers. The manifest grants the placeholder user `adp-owner-placeholder`. CI replaces it with the secret `ADP_OWNER_USER`, so the owner can open the Dives. CI removes both values from the PR comment.
 
-CI deploys a package only if it holds Dives and nothing else, and every Dive reads `marts_share` only. The token can write `raw` and `analytics`, so this check keeps Flights, shares and grants out of these workflows.
+CI deploys a package only if it holds Dives and nothing else, and every Dive reads `marts_share` only. The token can write `raw` and `analytics`, so this check keeps Flights and shares out of these workflows. A PR can edit the check, so it stops mistakes only. The human approval below is the control.
 
 ## Develop a Dive
 
@@ -69,14 +70,18 @@ A human does these steps once, in GitHub and MotherDuck. Agents do not.
    ```
 
    As `svc_pipeline`, use `from md_information_schema.owned_shares` with the same filter. The URL starts with `md:_share/marts_share/`.
-2. In **Settings > Environments**, create `motherduck-production`. The name must match `environment` in `motherduck.yml`.
-3. Add three environment secrets:
+2. In **Settings > Environments**, create `motherduck-preview` and `motherduck-production`.
+3. In both environments, add yourself under **Required reviewers**.
+4. In `motherduck-production`, set **Deployment branches and tags** to **Selected branches**, and add `main`.
+5. In both environments, add three secrets:
    - `MOTHERDUCK_TOKEN`: the `svc_pipeline` token.
    - `MARTS_SHARE_URL`: the URL from step 1.
    - `ADP_OWNER_USER`: your MotherDuck username, the same value as in `~/.config/adp/prod.env`. It already has read access to `marts_share`. It cannot hold a quote, comma, bracket, colon or newline.
-4. For the first prod deploy, open **Actions > dives > Run workflow** on `main`. Later merges to `main` deploy without this step.
+6. For the first prod deploy, open **Actions > dives > Run workflow** on `main`, and approve the job. Later merges to `main` start the deploy without this step.
 
-Preview and prod use the same environment, because CLI 0.14.0 needs that when there is no `staging` target. So the environment cannot be limited to `main`. The prod job runs only on `main`. GitHub gives no environment secrets to `pull_request` runs from a fork. Every collaborator with write access can still run a preview with the write token, so give write access only to people you trust.
+Every preview deploy, cleanup and prod deploy waits until you approve it in the run. The jobs hold the `svc_pipeline` write token, which can write `raw` and `analytics`. Agents push branches and can edit these workflows in a PR. ADR 0033 says an agent must never get that token, so a human approves each job that gets it. Before you approve, read the workflow and `dives/` changes in the PR.
+
+The CLI does not read the GitHub Environment of a job. It only checks that the `environment` labels in `motherduck.yml` match, so both targets keep the label `motherduck-production`. The real limit is that preview and prod use the same token. GitHub gives no environment secrets to `pull_request` runs from a fork.
 
 ## Retire a Dive
 

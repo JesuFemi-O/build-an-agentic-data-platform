@@ -2,7 +2,7 @@ name: Set the Dive placeholders
 description: >-
   Replace the placeholders in dives/**/blueprint.yml with the real URL of
   marts_share and the owner's MotherDuck user. The real values stay out of
-  the public repo.
+  the public repo. Run it after a checkout of the repo.
 
 inputs:
   share-url:
@@ -20,37 +20,5 @@ runs:
       env:
         MARTS_SHARE_URL: ${{ inputs.share-url }}
         ADP_OWNER_USER: ${{ inputs.owner-user }}
-      # Python reads the values from the environment, so no shell or log sees them.
-      run: |
-        python3 - <<'PY'
-        import os
-        import re
-        import sys
-        from pathlib import Path
-
-        url = os.environ.get("MARTS_SHARE_URL", "")
-        user = os.environ.get("ADP_OWNER_USER", "")
-        errors = []
-        # The suffix check also stops a value that could break the YAML.
-        if not re.fullmatch(r"md:_share/marts_share/[A-Za-z0-9._-]+", url):
-            errors.append("MARTS_SHARE_URL is empty or does not start with md:_share/marts_share/")
-        if not user.strip() or re.search(r"[\"',:\[\]{}\r\n]", user):
-            errors.append("ADP_OWNER_USER is empty or holds a quote, comma, bracket, colon or newline")
-        for error in errors:
-            print(f"::error::{error}. Set it in the GitHub Environment. See dives/README.md.")
-        if errors:
-            sys.exit(1)
-
-        replacements = {
-            "md:_share/marts_share/00000000-0000-0000-0000-000000000000": url,
-            "adp-owner-placeholder": user.strip(),
-        }
-        for path in sorted(Path("dives").glob("**/blueprint.yml")):
-            text = path.read_text(encoding="utf-8")
-            new = text
-            for placeholder, value in replacements.items():
-                new = new.replace(placeholder, value)
-            if new != text:
-                path.write_text(new, encoding="utf-8")
-                print(f"Set the placeholders in {path}")
-        PY
+      # dives/ci.py reads the values from the environment and never prints them.
+      run: python3 dives/ci.py fill-placeholders

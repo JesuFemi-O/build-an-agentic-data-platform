@@ -1,0 +1,37 @@
+[
+  {
+    "name": "wrapped",
+    "title": "Wrapped",
+    "description": "Hand-made render for tests.",
+    "shares": {
+      "raw_copy": {
+        "database": "raw"
+      }
+    },
+    "flights": {},
+    "dives": {
+      "wrapped": {
+        "title": "Wrapped",
+        "source": "src/dive.tsx",
+        "status": "draft",
+        "deploy": true,
+        "requiredResources": [
+          {
+            "url": "md:_share/marts_share/00000000-0000-0000-0000-000000000000",
+            "alias": "marts"
+          }
+        ],
+        "grants": {
+          "users": [
+            "adp-owner-placeholder"
+          ]
+        }
+      }
+    },
+    "contexts": {},
+    "guides": {},
+    "roles": {},
+    "inputs": {},
+    "outputs": {}
+  }
+]

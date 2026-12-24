@@ -22,7 +22,8 @@ jobs:
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: motherduck-production
+    # Needs a human approval, as the preview job does (ADR 0033).
+    environment: motherduck-preview
     permissions:
       contents: read
     concurrency:
