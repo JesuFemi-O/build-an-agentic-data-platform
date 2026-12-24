@@ -40,7 +40,7 @@ A **layer** is a group of models with one job. When a number looks wrong, you ch
 
 A **view** stores only the SQL and reads its input at query time. A **table** stores the rows. Staging views copy no data, so they always match `raw` after a replay. A replay is a new parse run over loaded mail.
 
-dbt reads the `raw` database and writes the `analytics` database. You can delete `analytics` and build it again from `raw`, with no email download. The settings live in `transform/dbt_project.yml`.
+dbt reads the `raw` database and writes two databases. Staging, intermediate and the seeds go to `analytics`, and the marts go to `marts` ([M4](04-prod-and-access.md) says why). You can delete both and build them again from `raw`, with no email download. The settings live in `transform/dbt_project.yml`.
 
 These are the models:
 
@@ -318,7 +318,7 @@ make dbt-build
 ## Try it yourself
 
 1. Run `make dbt-check`. Then open `transform/models/intermediate/_intermediate__unit_tests.yml`. Change the expected `duplicate_count` in one test, run it again and read the failure. Undo your change.
-2. Run `make dbt-build` on your own data. Count the orders in `marts.main.fct_orders` where `duplicate_count > 0`, grouped by `service`. Keep the result on your laptop.
+2. Run `make dbt-build` on your own data. Open `data/marts.duckdb` and count the orders in `marts.main.fct_orders` where `duplicate_count > 0`, grouped by `service`. Keep the result on your laptop.
 3. In the first Glovo unit test, change the time of `c1` to `08:01`. That is 2 hours 59 minutes before `r1`.
    - Run `make dbt-check`. The test still passes.
    - Change the time to `07:59`. Predict the new expected rows, edit them and run it again.
