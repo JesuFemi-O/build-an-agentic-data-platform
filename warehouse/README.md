@@ -16,7 +16,7 @@ One SQL file per concern. The runner executes them in file-name order:
 
 dbt writes only the marts models to `marts`, so the share needs no include pattern. Include patterns need a Business plan ([table-level security](https://motherduck.com/docs/key-tasks/sharing-data/table-level-security/)).
 
-Every statement can run again: `create ... if not exists` and `grant`. The share uses `update automatic`, so each `dbt build` reaches readers, typically within 5 minutes.
+The `create ... if not exists` statements can run again with no change. A repeated `grant` is not yet confirmed: the MotherDuck docs do not say that it is a no-op. The first prod run will show it. The share uses `update automatic`, so each `dbt build` reaches readers, typically within 5 minutes.
 
 To grant to a role on a paid plan, change `to user svc_reader` to `to role <role name>` in `03_grants.sql`.
 
