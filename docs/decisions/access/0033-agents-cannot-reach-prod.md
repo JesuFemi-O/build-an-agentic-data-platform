@@ -1,7 +1,7 @@
 ---
 id: "0033"
 title: Agents cannot hold prod tokens or run prod targets
-status: proposed
+status: accepted
 date: 2026-12-24
 domain: access
 supersedes: ["0025"]  # only the guardrail "no agent touches prod"
