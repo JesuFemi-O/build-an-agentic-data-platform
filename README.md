@@ -18,19 +18,20 @@ The real goal is to learn how to build, own and run an agentic data platform, an
 flowchart LR
   gmail[Gmail inboxes] -->|dlt| raw[(raw)]
   raw -->|Python parsers| raw
-  raw -->|dbt| analytics[(analytics: staging, intermediate, marts)]
-  analytics --> dives[Dives]
-  analytics --> agents[MCP agents]
-  analytics --> apps[Wrapped and apps]
+  raw -->|dbt| analytics[(analytics: staging, intermediate)]
+  analytics -->|dbt| marts[(marts)]
+  marts --> dives[Dives]
+  marts --> agents[MCP agents]
+  marts --> apps[Wrapped and apps]
 ```
 
 | Layer | Tool | Job |
 | --- | --- | --- |
 | Ingestion | [dlt](https://dlthub.com/docs) | Load receipt emails from several inboxes into the `raw` database |
 | Parsing | Python | Turn each email into a receipt row, one parser per email template |
-| Modelling | [dbt](https://docs.getdbt.com) | Build clean, tested tables in the `analytics` database |
+| Modelling | [dbt](https://docs.getdbt.com) | Build clean, tested tables in the `analytics` and `marts` databases |
 | Storage | [DuckDB](https://duckdb.org) locally, [MotherDuck](https://motherduck.com) in the cloud | Same SQL in development and production |
-| Serving | MotherDuck Dives, MCP, apps | Only the `marts` schema is shared, and personal data never reaches it |
+| Serving | MotherDuck Dives, MCP, apps | Only the `marts` database is shared, and personal data never reaches it |
 
 ## Repository layout
 

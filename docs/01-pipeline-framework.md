@@ -70,7 +70,7 @@ destination_type = "motherduck"
 
 `config.toml` is committed to git, so it holds no secrets. dlt enforces this idea with two markers in the source signature. `dlt.config.value` reads a plain setting. `dlt.secrets.value` reads a secret, and dlt looks for it only in environment variables or `.dlt/secrets.toml`. Neither place is committed.
 
-You set the dev database path like this. The value here is fake. `adp` does not read `.env` yet, so export it in your shell:
+You set the dev database path like this. The value here is fake. Export it in your shell, or put it in `.env`, because `adp` loads `.env` from the repo root:
 
 ```sh
 export DESTINATION__RAW_DEV__CREDENTIALS=data/raw.duckdb
@@ -382,7 +382,7 @@ All values below are fake. Use your own.
 ### Two common mistakes
 
 - **A misspelt profile in the secrets header.** If the header names a profile that is not in `profiles`, dlt cannot find `email_account` and raises `ConfigFieldMissingException`. Check that the two names match.
-- **Using `.env` and expecting it to load.** `adp` does not read `.env` yet. Export the variables in your shell, or put them in `.dlt/secrets.toml`.
+- **Setting a value in two places.** `adp` loads `.env` from the repo root. A shell value wins over `.env`, and `.env` wins over `.dlt/secrets.toml`. `adp` skips `MOTHERDUCK_TOKEN` in `.env` and logs a warning.
 
 ## What you learned
 
