@@ -73,7 +73,7 @@ The plan first put all dbt layers in one database, `analytics` ([ADR 0010](decis
 
 MotherDuck offers that filter on Business and Enterprise plans only ([table-level security](https://motherduck.com/docs/key-tasks/sharing-data/table-level-security/)). This project uses the free plan. A share without the filter exposes the whole database. A share of `analytics` would then expose staging and intermediate, which still hold keys and details that readers must not see.
 
-So dbt now writes the marts to a third database, `marts`. ADR 0034 records this, and it is still proposed ([PR #137](https://github.com/JesuFemi-O/build-an-agentic-data-platform/pull/137)). The database is now the access boundary. A wrong filter cannot leak a staging model, because no filter exists.
+So dbt now writes the marts to a third database, `marts`. [ADR 0034](decisions/warehouse/0034-marts-database.md) records this. The database is now the access boundary. A wrong filter cannot leak a staging model, because no filter exists.
 
 ```mermaid
 flowchart LR
@@ -171,7 +171,7 @@ You can run setup again. `if not exists` skips what already exists, and it keeps
 
 ## 7. Keeping agents out
 
-The write token can change everything. An agent that helps you write code must never hold it. ADR 0033 records this, and it is still proposed ([PR #129](https://github.com/JesuFemi-O/build-an-agentic-data-platform/pull/129)).
+The write token can change everything. An agent that helps you write code must never hold it. [ADR 0033](decisions/access/0033-agents-cannot-reach-prod.md) records this.
 
 A program started from your shell inherits the shell's **environment variables**, the named values that the shell holds. An agent can also read the files in the repo folder. So the control has two layers.
 
