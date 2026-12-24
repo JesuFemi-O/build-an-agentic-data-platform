@@ -70,12 +70,13 @@ destination_type = "motherduck"
 
 `config.toml` is committed to git, so it holds no secrets. dlt enforces this idea with two markers in the source signature. `dlt.config.value` reads a plain setting. `dlt.secrets.value` reads a secret, and dlt looks for it only in environment variables or `.dlt/secrets.toml`. Neither place is committed.
 
-You set the dev database path and the prod token like this. The values here are fake. `adp` does not read `.env` yet, so export them in your shell:
+You set the dev database path like this. The value here is fake. `adp` does not read `.env` yet, so export it in your shell:
 
 ```sh
 export DESTINATION__RAW_DEV__CREDENTIALS=data/raw.duckdb
-export MOTHERDUCK_TOKEN=<your token>
 ```
+
+The prod token `MOTHERDUCK_TOKEN` goes only in a shell that does not start an agent ([ADR 0033](decisions/access/0033-agents-cannot-reach-prod.md)).
 
 If you do not set the dev path, dlt writes `raw_dev.duckdb` in the current folder, and the catalog becomes `raw_dev`, not `raw`.
 

@@ -34,7 +34,7 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0022](platform/0022-licences.md) | MIT for code, CC BY 4.0 for documentation | platform | accepted | — |
 | [0023](platform/0023-issues-first-workflow.md) | Every PR links an issue, and no PR closes without a comment | platform | accepted | — |
 | [0024](platform/0024-stable-readmes.md) | The root README is stable, and folder READMEs have one fixed purpose | platform | accepted | — |
-| [0025](agents/0025-agent-team.md) | A team of project agents does the build work, and a human merges | agents | accepted | — |
+| [0025](agents/0025-agent-team.md) | A team of project agents does the build work, and a human merges | agents | accepted, partly superseded by [0033](access/0033-agents-cannot-reach-prod.md) (prod guardrail) | — |
 | [0026](platform/0026-file-length-limits.md) | File length limits, and tests that enforce file and PR size | platform | accepted | — |
 | [0027](ingestion/0027-cli-name-and-packaging.md) | Name the CLI and package the project | ingestion | accepted, partly superseded by [0029](ingestion/0029-rename-instance-to-profile.md) (name) | D15 |
 | [0028](ingestion/0028-copy-verified-sources-at-a-pinned-commit.md) | Copy verified sources at a pinned commit, never with dlt init | ingestion | accepted | D14 |
@@ -42,3 +42,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0030](ingestion/0030-receipt-schema-and-parse-path.md) | Receipt schema and parse path | ingestion | accepted | D2 |
 | [0031](modelling/0031-fx-rate-source.md) | Load FX rates from Frankfurter, with a hand-kept CSV fallback | modelling | accepted | D8 |
 | [0032](ingestion/0032-parser-sent-at-and-receipt-flags.md) | Parsers can read the email date, and receipts carry two quality flags | ingestion | accepted | D2 |
+| [0033](access/0033-agents-cannot-reach-prod.md) | Agents cannot hold prod tokens or run prod targets | access | accepted | — |
