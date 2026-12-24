@@ -163,6 +163,10 @@ export default function Wrapped() {
   const spendData = rowsOf(monthly).map((r) => ({ month: MONTHS[N(r.month) - 1] ?? String(r.month), spend: N(r.spend) }));
   const asOf = String(rowsOf(freshness)[0]?.as_of ?? "");
   const pending = !ready || metrics.isPending;
+  // A failed query shows "–" in the tiles, never zeros that look like real numbers.
+  const shown = (text: string) => (metrics.isError ? "–" : text);
+  // The order count comes from mart_wrapped, so the chart waits for it as well.
+  const hasSpend = spendData.some((d) => d.spend > 0);
   const noYears = !years.isPending && !years.isError && yearList.length === 0;
 
   return (
@@ -193,19 +197,21 @@ export default function Wrapped() {
 
       {!noYears && !years.isError && (<>
         <section aria-label="Year in numbers" className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
-          <Tile theme={theme} pending={pending} label="Total spent (NGN)" value={ngn(N(first("total_spent_ngn")?.metric_value))} />
-          <Tile theme={theme} pending={pending} label="Orders" value={count(orders)} />
+          <Tile theme={theme} pending={pending} label="Total spent (NGN)" value={shown(ngn(N(first("total_spent_ngn")?.metric_value)))} />
+          <Tile theme={theme} pending={pending} label="Orders" value={shown(count(orders))} />
           <Tile theme={theme} pending={pending} label="Top city (orders)" value={city ? String(city.detail) : "–"} note={city ? `${count(N(city.metric_value))} orders` : undefined} />
           <Tile theme={theme} pending={pending} label="Longest streak (days)" value={streak ? count(N(streak.metric_value)) : "–"} note={streak ? String(streak.detail) : undefined} />
-          <Tile theme={theme} pending={pending} label="Late-night orders (22:00 to 04:00)" value={count(N(late?.metric_value))} note={late ? String(late.detail) : undefined} />
+          <Tile theme={theme} pending={pending} label="Late-night orders (22:00 to 04:00)" value={shown(count(N(late?.metric_value)))} note={late ? String(late.detail) : undefined} />
           <Tile theme={theme} pending={pending} label="Busiest month (orders)" value={busiest ? monthLabel(String(busiest.detail)) : "–"} note={busiest ? `${count(N(busiest.metric_value))} orders` : undefined} />
         </section>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-3">
           <section aria-label="Spend by month" className="lg:col-span-2">
             <h2 className="mb-2 text-sm font-semibold">Spent by month (NGN)</h2>
-            <SectionState query={monthly} theme={theme} height={240} empty="No orders in this year." hasData={spendData.some((d) => d.spend > 0)}>
-              <SpendChart theme={theme} data={spendData} />
+            <SectionState query={metrics.isPending ? metrics : monthly} theme={theme} height={240} empty="No orders in this year." hasData={orders > 0}>
+              {hasSpend ? <SpendChart theme={theme} data={spendData} /> : (
+                <p className="text-sm" style={{ color: theme.muted }}>No NGN amounts for this year.</p>
+              )}
             </SectionState>
           </section>
 

@@ -18,13 +18,17 @@ resources:
         # CI replaces it with the MARTS_SHARE_URL value from the deploy environment.
         - url: md:_share/marts_share/00000000-0000-0000-0000-000000000000
           alias: marts
-      # Only the deploy identity opens the Dive. marts_share is RESTRICTED and an
-      # organization grant needs an ORGANIZATION share, so the organization stays off.
+      # marts_share is RESTRICTED, and an organization grant needs an ORGANIZATION share,
+      # so the organization stays off. The owner gets a user grant. The repo is public, so
+      # CI replaces adp-owner-placeholder with the ADP_OWNER_USER secret before a deploy.
+      # That user already has READ on marts_share (warehouse/03_grants.sql).
       grants:
         organization: false
+        users: [adp-owner-placeholder]
       targets:
         preview:
           title: Wrapped:${target.branch} (Preview)
           status: draft
           grants:
             organization: false
+            users: [adp-owner-placeholder]
