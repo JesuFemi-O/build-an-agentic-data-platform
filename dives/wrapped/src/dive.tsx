@@ -38,6 +38,16 @@ const money = (n: number) => {
   return `₦${Math.round(n)}`;
 };
 const full = (n: number) => `₦${Math.round(n).toLocaleString()}`;
+// A null NGN sum means no amount is known. It shows as "–", never as ₦0.
+const moneyOr = (v: unknown) => (v == null ? "–" : money(N(v)));
+const fullOr = (v: unknown) => (v == null ? "–" : full(N(v)));
+// The coverage note for a partial NGN total. Empty when every amount is known.
+const gap = (v: unknown, what: "order" | "line") => {
+  const n = N(v);
+  const lack = what === "line" ? "no item spend" : "no NGN amount";
+  return n > 0 ? `${count(n)} ${what}${n === 1 ? " has" : "s have"} ${lack}` : "";
+};
+const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
 const monthLabel = (ym: string) => {
   const [y, m] = ym.split("-");
   return MONTHS[N(m) - 1] ? `${MONTHS[N(m) - 1]} ${y}` : ym;
@@ -48,7 +58,7 @@ const monthLabel = (ym: string) => {
 // One row per month of the year, with zeros for months with no rows.
 function monthlySql(year: number, from: string, measures: [string, string][], filter = "") {
   const cols = measures.map(([alias, expr]) => `${expr} AS ${alias}`).join(", ");
-  const out = measures.map(([alias]) => `COALESCE(agg.${alias}, 0)::DOUBLE AS ${alias}`).join(", ");
+  const out = measures.map(([alias]) => `(CASE WHEN agg.month IS NULL THEN 0 ELSE agg.${alias} END)::DOUBLE AS ${alias}`).join(", ");
   return `
     WITH months AS (SELECT DISTINCT month FROM ${M}."dim_date" WHERE year = ${year}),
     agg AS (
@@ -63,41 +73,47 @@ function monthlySql(year: number, from: string, measures: [string, string][], fi
 
 const merchantsSql = (year: number) => `
   SELECT o.merchant_id, m.merchant_name, m.service, m.city_id, c.city_name,
-    COUNT(*)::INTEGER AS orders, COALESCE(SUM(o.amount_ngn), 0)::DOUBLE AS spend, AVG(o.amount_ngn)::DOUBLE AS avg_order
+    COUNT(*)::INTEGER AS orders, SUM(o.amount_ngn)::DOUBLE AS spend, AVG(o.amount_ngn)::DOUBLE AS avg_order,
+    COUNT(*) FILTER (WHERE o.amount_ngn IS NULL)::INTEGER AS no_ngn
   FROM ${M}."fct_orders" AS o
   INNER JOIN ${M}."dim_date" AS d ON o.order_date = d.date_day
   INNER JOIN ${M}."dim_merchant" AS m ON o.merchant_id = m.merchant_id
   LEFT JOIN ${M}."dim_city" AS c ON m.city_id = c.city_id
   WHERE d.year = ${year}
-  GROUP BY ALL ORDER BY spend DESC, orders DESC, m.merchant_name`;
+  GROUP BY ALL ORDER BY spend DESC NULLS LAST, orders DESC, m.merchant_name`;
 
 const itemsSql = (year: number, filter = "", limit = "") => `
-  SELECT i.item_name, COALESCE(SUM(i.quantity), 0)::DOUBLE AS quantity, COALESCE(SUM(i.item_spend_ngn), 0)::DOUBLE AS spend,
+  SELECT i.item_name, COALESCE(SUM(i.quantity), 0)::DOUBLE AS quantity, SUM(i.item_spend_ngn)::DOUBLE AS spend,
+    COUNT(*) FILTER (WHERE i.item_spend_ngn IS NULL)::INTEGER AS no_ngn,
     COUNT(DISTINCT i.order_id)::INTEGER AS orders, COUNT(DISTINCT i.merchant_id)::INTEGER AS merchants
   FROM ${M}."fct_order_items" AS i INNER JOIN ${M}."dim_date" AS d ON i.order_date = d.date_day
   WHERE d.year = ${year} AND i.item_name IS NOT NULL ${filter}
-  GROUP BY i.item_name ORDER BY quantity DESC, spend DESC, i.item_name ${limit}`;
+  GROUP BY i.item_name ORDER BY quantity DESC, spend DESC NULLS LAST, i.item_name ${limit}`;
 
 const itemMerchantsSql = (year: number, item: string) => `
   SELECT i.merchant_id, m.merchant_name, c.city_name,
-    COALESCE(SUM(i.quantity), 0)::DOUBLE AS quantity, COALESCE(SUM(i.item_spend_ngn), 0)::DOUBLE AS spend,
+    COALESCE(SUM(i.quantity), 0)::DOUBLE AS quantity, SUM(i.item_spend_ngn)::DOUBLE AS spend,
     strftime(MIN(i.order_date), '%Y-%m-%d') AS first_date, strftime(MAX(i.order_date), '%Y-%m-%d') AS last_date
   FROM ${M}."fct_order_items" AS i
   INNER JOIN ${M}."dim_date" AS d ON i.order_date = d.date_day
   LEFT JOIN ${M}."dim_merchant" AS m ON i.merchant_id = m.merchant_id
   LEFT JOIN ${M}."dim_city" AS c ON m.city_id = c.city_id
   WHERE d.year = ${year} AND i.item_name = ${quoteSqlString(item)}
-  GROUP BY ALL ORDER BY quantity DESC, spend DESC`;
+  GROUP BY ALL ORDER BY quantity DESC, spend DESC NULLS LAST`;
 
 const citiesSql = (year: number) => `
-  SELECT o.city_id, c.city_name, COUNT(*)::INTEGER AS orders, COALESCE(SUM(o.amount_ngn), 0)::DOUBLE AS spend,
+  SELECT o.city_id, c.city_name, COUNT(*)::INTEGER AS orders, SUM(o.amount_ngn)::DOUBLE AS spend,
+    COUNT(*) FILTER (WHERE o.amount_ngn IS NULL)::INTEGER AS no_ngn,
     COUNT(*) FILTER (WHERE o.service = 'ride')::INTEGER AS rides,
     COUNT(*) FILTER (WHERE o.service != 'ride')::INTEGER AS food
   FROM ${M}."fct_orders" AS o
   INNER JOIN ${M}."dim_date" AS d ON o.order_date = d.date_day
   LEFT JOIN ${M}."dim_city" AS c ON o.city_id = c.city_id
   WHERE d.year = ${year}
-  GROUP BY ALL ORDER BY orders DESC, spend DESC`;
+  GROUP BY ALL ORDER BY orders DESC, spend DESC NULLS LAST`;
+
+// Monthly spend, orders and the orders with no NGN amount.
+const SPEND: [string, string][] = [["spend", "SUM(x.amount_ngn)"], ["orders", "COUNT(*)"], ["no_ngn", "COUNT(*) FILTER (WHERE x.amount_ngn IS NULL)"]];
 
 // ── Building blocks from DESIGN.md.
 
@@ -267,7 +283,7 @@ function WrappedTab({ year }: { year: number }) {
   const metrics = useSQLQuery(`
     SELECT metric_name, metric_value::DOUBLE AS metric_value, rank::INTEGER AS rank, detail
     FROM ${M}."mart_wrapped" WHERE year = ${year} ORDER BY metric_name, rank`);
-  const monthly = useSQLQuery(monthlySql(year, "fct_orders", [["spend", "SUM(x.amount_ngn)"], ["orders", "COUNT(*)"]]));
+  const monthly = useSQLQuery(monthlySql(year, "fct_orders", SPEND));
   const m = useMemo(() => {
     const groups: Record<string, Row[]> = {};
     for (const r of rowsOf(metrics)) (groups[S(r.metric_name)] ??= []).push(r);
@@ -278,6 +294,8 @@ function WrappedTab({ year }: { year: number }) {
   const orders = services.reduce((sum, s) => sum + s.value, 0);
   const top = (m.top_merchants ?? []).map((r) => ({ label: S(r.detail), value: N(r.metric_value) }));
   const months = withLabels(rowsOf(monthly));
+  const missing = gap(rowsOf(monthly).reduce((sum, r) => sum + N(r.no_ngn), 0), "order");
+  const total = one("total_spent_ngn")?.metric_value;
   const busy = one("busiest_month");
   const streak = one("longest_streak_days");
   const city = one("top_city");
@@ -292,10 +310,11 @@ function WrappedTab({ year }: { year: number }) {
         <p style={{ fontSize: 11, color: D.accent, margin: "0 0 6px", textTransform: "uppercase", letterSpacing: "0.1em" }}>Your {year}, wrapped</p>
         {p ? <Skel h={38} w={220} /> : (
           <p style={{ fontSize: 32, fontWeight: 800, color: D.text, margin: "0 0 8px", letterSpacing: "-0.035em", lineHeight: 1.1 }}>
-            {dash(full(N(one("total_spent_ngn")?.metric_value)))} spent
+            {dash(fullOr(total))} spent
           </p>
         )}
         {!p && <p style={{ fontSize: 13, color: D.muted, margin: 0 }}>{dash(`${count(orders)} orders on Uber and Glovo`)}</p>}
+        {!p && !failed && missing && <p style={{ fontSize: 12, color: D.amber, margin: "6px 0 0" }}>Partial total: {missing}.</p>}
       </div>
       <KpiRow>
         <Kpi pending={p} label="Top city" value={city ? S(city.detail) : "–"} sub={city ? `${count(N(city.metric_value))} orders` : undefined} />
@@ -306,6 +325,7 @@ function WrappedTab({ year }: { year: number }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel label="Spent by month (NGN)" query={monthly} h={220} empty="No NGN amounts in this year." hasData={hasAny(months, "spend")}>
           <Trend id="g-spend" data={months} dataKey="spend" name="Spent" />
+          {missing && <Note>Partial: {missing}.</Note>}
         </Panel>
         <Panel label="Orders by month" query={monthly} h={220} empty="No orders in this year." hasData={hasAny(months, "orders")}>
           <PeakBars data={months} dataKey="orders" name="Orders" />
@@ -323,27 +343,28 @@ function WrappedTab({ year }: { year: number }) {
 
 function MerchantDetail({ year, row, yearSpend, back, openItem }: { year: number; row: Row; yearSpend: number; back: () => void; openItem: (n: string) => void }) {
   const id = quoteSqlString(S(row.merchant_id));
-  const monthly = useSQLQuery(monthlySql(year, "fct_orders", [["spend", "SUM(x.amount_ngn)"], ["orders", "COUNT(*)"]], `AND x.merchant_id = ${id}`));
+  const monthly = useSQLQuery(monthlySql(year, "fct_orders", SPEND, `AND x.merchant_id = ${id}`));
   const items = useSQLQuery(itemsSql(year, `AND i.merchant_id = ${id}`, "LIMIT 10"));
   const months = withLabels(rowsOf(monthly));
   const top = rowsOf(items);
-  const spend = N(row.spend);
+  const missing = gap(row.no_ngn, "order");
   return (
     <>
       <Back onClick={back}>All merchants</Back>
       <DrillTitle title={S(row.merchant_name)} sub={`${SERVICES[S(row.service)] ?? S(row.service)} · ${S(row.city_name) || "no city"} · ${year}`} />
       <KpiRow>
-        <Kpi hero pending={false} label={`Spent in ${year}`} value={full(spend)} />
+        <Kpi hero pending={false} label={`Spent in ${year}`} value={fullOr(row.spend)} sub={missing ? `Partial: ${missing}` : undefined} />
         <Kpi pending={false} label="Orders" value={count(N(row.orders))} />
-        <Kpi pending={false} label="Average order" value={money(N(row.avg_order))} />
-        <Kpi pending={false} label="Share of food spend" value={yearSpend > 0 ? `${Math.round((spend / yearSpend) * 100)}%` : "–"} sub="of all merchants this year" />
+        <Kpi pending={false} label="Average order" value={moneyOr(row.avg_order)} sub={missing ? "of orders with an NGN amount" : undefined} />
+        <Kpi pending={false} label="Share of food spend" value={row.spend != null && yearSpend > 0 ? `${Math.round((N(row.spend) / yearSpend) * 100)}%` : "–"} sub="of known food spend this year" />
       </KpiRow>
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel label="Spent by month (NGN)" query={monthly} h={220} empty="No NGN amounts for this merchant." hasData={hasAny(months, "spend")}>
           <Trend id="g-merchant" data={months} dataKey="spend" name="Spent" />
+          {missing && <Note>Partial: {missing}.</Note>}
         </Panel>
         <Panel label="Top items (units)" query={items} h={220} empty="No item lines for this merchant." hasData={top.length > 0}>
-          {top.map((r, i) => <BarRow key={S(r.item_name)} rank={i + 1} label={S(r.item_name)} value={N(r.quantity)} max={N(top[0].quantity)} display={`${count(N(r.quantity))} × · ${money(N(r.spend))}`} onClick={() => openItem(S(r.item_name))} />)}
+          {top.map((r, i) => <BarRow key={S(r.item_name)} rank={i + 1} label={S(r.item_name)} value={N(r.quantity)} max={N(top[0].quantity)} display={`${count(N(r.quantity))} × · ${moneyOr(r.spend)}`} onClick={() => openItem(S(r.item_name))} />)}
         </Panel>
       </div>
     </>
@@ -355,12 +376,14 @@ function MerchantsTab({ year, merchants, selected, setSelected, openItem }: Nav 
   const yearSpend = rows.reduce((sum, r) => sum + N(r.spend), 0);
   if (selected) return <MerchantDetail year={year} row={selected} yearSpend={yearSpend} back={() => setSelected(null)} openItem={openItem} />;
   const shown = rows.slice(0, 25);
+  const missing = gap(rows.reduce((sum, r) => sum + N(r.no_ngn), 0), "order");
   return (
     <Panel label={`Merchants by NGN spend in ${year}${rows.length > shown.length ? ` · top 25 of ${rows.length}` : ""}`} query={merchants} h={320} empty="No food orders in this year." hasData={rows.length > 0}>
       {shown.map((r, i) => (
-        <BarRow key={S(r.merchant_id)} rank={i + 1} label={S(r.merchant_name)} sub={`${SERVICES[S(r.service)] ?? ""} · ${count(N(r.orders))} orders · avg ${money(N(r.avg_order))}`}
-          value={N(r.spend)} max={N(shown[0].spend)} display={money(N(r.spend))} onClick={() => setSelected(S(r.merchant_id))} />
+        <BarRow key={S(r.merchant_id)} rank={i + 1} label={S(r.merchant_name)} sub={join(SERVICES[S(r.service)] ?? "", `${count(N(r.orders))} orders`, `avg ${moneyOr(r.avg_order)}`, gap(r.no_ngn, "order"))}
+          value={N(r.spend)} max={N(shown[0].spend)} display={moneyOr(r.spend)} onClick={() => setSelected(S(r.merchant_id))} />
       ))}
+      {missing && <div style={{ marginTop: 8 }}><Note>Partial totals: {missing}.</Note></div>}
     </Panel>
   );
 }
@@ -377,7 +400,7 @@ function ItemDetail({ year, row, back, openMerchant }: { year: number; row: Row;
       <DrillTitle title={name} sub={`Item lines on food orders in ${year}`} />
       <KpiRow>
         <Kpi hero pending={false} label="Units" value={count(N(row.quantity))} />
-        <Kpi pending={false} label="Item spend" value={money(N(row.spend))} sub="lines that add up only" />
+        <Kpi pending={false} label="Item spend" value={moneyOr(row.spend)} sub={gap(row.no_ngn, "line") || "every line has item spend"} />
         <Kpi pending={false} label="Orders" value={count(N(row.orders))} />
         <Kpi pending={false} label="Merchants" value={count(N(row.merchants))} />
       </KpiRow>
@@ -387,7 +410,7 @@ function ItemDetail({ year, row, back, openMerchant }: { year: number; row: Row;
         </Panel>
         <Panel label="Where it came from" query={sources} h={220} empty="No merchants for this item." hasData={list.length > 0}>
           {list.map((r, i) => (
-            <BarRow key={`${i}-${S(r.merchant_id)}`} label={S(r.merchant_name) || "Unknown merchant"} sub={`${S(r.city_name)} · ${S(r.first_date)} to ${S(r.last_date)}`}
+            <BarRow key={`${i}-${S(r.merchant_id)}`} label={S(r.merchant_name) || "Unknown merchant"} sub={`${S(r.city_name) || "no city"} · ${S(r.first_date)} to ${S(r.last_date)}`}
               value={N(r.quantity)} max={N(list[0].quantity)} display={`${count(N(r.quantity))} ×`}
               onClick={r.merchant_id ? () => openMerchant(S(r.merchant_id)) : undefined} />
           ))}
@@ -416,7 +439,7 @@ function ItemsTab({ year, items, selected, setSelected, openMerchant }: Nav & { 
         {list(`Most bought in ${year} (units)`, byUnits, "quantity", (n) => `${count(n)} ×`)}
         {list(`Most spent on in ${year} (NGN)`, bySpend, "spend", money)}
       </div>
-      <div style={{ marginTop: 12 }}><Note>Item spend uses only orders whose lines add up to the subtotal.</Note></div>
+      <div style={{ marginTop: 12 }}><Note>Item spend uses only orders whose lines add up to the subtotal and have an NGN amount. Other lines have no item spend.</Note></div>
     </>
   );
 }
@@ -435,7 +458,7 @@ function PlacesTab({ year, merchants, openMerchant, cityId, setCityId }: Nav & {
         <Panel label={`Cities in ${year} (orders)`} query={cities} h={240} empty="No orders with a city in this year." hasData={known.length > 0}>
           {known.map((r) => (
             <div key={S(r.city_id)} style={{ marginBottom: 6 }}>
-              <BarRow label={`${S(r.city_id) === S(city?.city_id) ? "● " : ""}${S(r.city_name)}`} sub={money(N(r.spend))} value={N(r.orders)} max={N(known[0].orders)}
+              <BarRow label={`${S(r.city_id) === S(city?.city_id) ? "● " : ""}${S(r.city_name)}`} sub={join(moneyOr(r.spend), gap(r.no_ngn, "order"))} value={N(r.orders)} max={N(known[0].orders)}
                 display={`${count(N(r.orders))} orders`} onClick={() => setCityId(S(r.city_id))} />
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <div style={{ flex: 1 }}><SplitBar a={N(r.rides)} b={N(r.food)} /></div>
@@ -448,10 +471,10 @@ function PlacesTab({ year, merchants, openMerchant, cityId, setCityId }: Nav & {
           </div>
           {noCity && <div style={{ marginTop: 8 }}><Note>{count(N(noCity.orders))} orders have no city on the receipt.</Note></div>}
         </Panel>
-        <Panel label={city ? `Top merchants in ${S(city.city_name)}` : "Top merchants"} query={cities.isPending ? cities : merchants} h={240} empty="No food orders in this city." hasData={local.length > 0}>
+        <Panel label={city ? `Top merchants in ${S(city.city_name)}` : "Top merchants"} query={cities.isPending || cities.isError ? cities : merchants} h={240} empty="No food orders in this city." hasData={local.length > 0}>
           {local.map((r, i) => (
             <BarRow key={S(r.merchant_id)} rank={i + 1} label={S(r.merchant_name)} sub={`${count(N(r.orders))} orders`} value={N(r.spend)} max={N(local[0].spend)}
-              display={money(N(r.spend))} onClick={() => openMerchant(S(r.merchant_id))} />
+              display={moneyOr(r.spend)} onClick={() => openMerchant(S(r.merchant_id))} />
           ))}
         </Panel>
       </div>
