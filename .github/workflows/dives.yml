@@ -161,7 +161,7 @@ jobs:
             const marker = '<!-- dives-preview -->';
             const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const failed = process.env.RESULT !== 'success'
-              ? '**The preview deploy failed.** The preview can be incomplete.\n\n'
+              ? '**The preview did not deploy.** The job failed, or a human did not approve it. The preview can be missing or incomplete.\n\n'
               : '';
             const report = (process.env.REPORT || '').trim() || 'No report. Read the workflow run.';
             const body = `${marker}\n### Preview Dives\n\n${failed}Workflow run: [log](${run})\n\n${report}`;

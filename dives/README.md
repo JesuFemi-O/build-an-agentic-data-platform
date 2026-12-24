@@ -37,9 +37,9 @@ The CLI is `md-blueprints` 0.14.0, a dev dependency in `pyproject.toml`. `uv syn
 
 The marts share comes from `warehouse/`, not from a package here. Blueprints mounts a share that it does not manage with a literal URL: `- url: md:_share/...` and `alias: marts` ([Dives reference](https://github.com/motherduckdb/motherduck-blueprints/blob/v0.14.0/docs/blueprint-yml-reference.md#dives)). The repo is public, so the manifest holds a placeholder URL with a fake id, and the deploy replaces it with the real URL from a secret. The placeholder is `md:_share/marts_share/00000000-0000-0000-0000-000000000000`. CI replaces it with the secret `MARTS_SHARE_URL` before it plans or deploys.
 
-A deployed Dive is private to `svc_pipeline` unless `grants` names readers. The manifest grants the placeholder user `adp-owner-placeholder`. CI replaces it with the secret `ADP_OWNER_USER`, so the owner can open the Dives. CI removes both values from the PR comment.
+A deployed Dive is private to `svc_pipeline` unless `grants` names readers. If the owner must open a Dive, put `adp-owner-placeholder` in its `grants.users`. CI replaces it with the secret `ADP_OWNER_USER`. CI removes both secret values from the PR comment.
 
-CI deploys a package only if it holds Dives and nothing else, and every Dive reads `marts_share` only. The token can write `raw` and `analytics`, so this check keeps Flights and shares out of these workflows. A PR can edit the check, so it stops mistakes only. The human approval below is the control.
+CI deploys a package only if it holds Dives and nothing else, and every Dive reads `marts_share` only. The token can write `raw` and `analytics`, so this check keeps Flights and shares out of these workflows. A PR can edit the check, so it stops mistakes only. The human approval below is the stronger control, with the limit that it describes.
 
 ## Develop a Dive
 
@@ -80,6 +80,8 @@ A human does these steps once, in GitHub and MotherDuck. Agents do not.
 6. For the first prod deploy, open **Actions > dives > Run workflow** on `main`, and approve the job. Later merges to `main` start the deploy without this step.
 
 Every preview deploy, cleanup and prod deploy waits until you approve it in the run. The jobs hold the `svc_pipeline` write token, which can write `raw` and `analytics`. Agents push branches and can edit these workflows in a PR. ADR 0033 says an agent must never get that token, so a human approves each job that gets it. Before you approve, read the workflow and `dives/` changes in the PR.
+
+The approval has a gap. Agents act on GitHub with your login. An agent with `gh` can approve a pending deployment, or change the environment rules. So the approval protects against collaborators and mistakes. It does not protect against an agent that ignores the rules.
 
 The CLI does not read the GitHub Environment of a job. It only checks that the `environment` labels in `motherduck.yml` match, so both targets keep the label `motherduck-production`. The real limit is that preview and prod use the same token. GitHub gives no environment secrets to `pull_request` runs from a fork.
 
