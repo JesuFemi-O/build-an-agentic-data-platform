@@ -1,18 +1,30 @@
-# Placeholder so that `validate` has a package. Issue #157 builds this Dive.
-# `deploy: false` keeps it out of every deployment until then.
+# The Wrapped Dive (issue #157). It reads the marts only, through marts_share (ADR 0034).
+# Docs: https://github.com/motherduckdb/motherduck-blueprints/blob/v0.14.0/docs/blueprint-yml-reference.md#dives
 schemaVersion: 1
 name: wrapped
 title: Wrapped
-description: Placeholder for the Wrapped Dive. It reads no data yet.
+description: The Wrapped numbers for each year, from the marts.
 
 resources:
   dives:
     wrapped:
       title: Wrapped
+      description: Spend, services, merchants, city, streak and late-night orders for one year.
       source: src/dive.tsx
-      status: draft
-      deploy: false
-      requiredResources: []
+      status: ready
+      requiredResources:
+        # warehouse/ owns marts_share, not a package here, so the mount is a literal URL.
+        # The repo is public, so this URL is a placeholder with a fake id. Before a deploy,
+        # CI replaces it with the MARTS_SHARE_URL value from the deploy environment.
+        - url: md:_share/marts_share/00000000-0000-0000-0000-000000000000
+          alias: marts
+      # Only the deploy identity opens the Dive. marts_share is RESTRICTED and an
+      # organization grant needs an ORGANIZATION share, so the organization stays off.
+      grants:
+        organization: false
       targets:
         preview:
           title: Wrapped:${target.branch} (Preview)
+          status: draft
+          grants:
+            organization: false
