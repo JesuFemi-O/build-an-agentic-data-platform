@@ -34,8 +34,8 @@ PRIVATE_DATABASES = ("raw", "analytics")
 # MotherDuck gives every account the public `sample_data` share. It holds no
 # project data, so the reader may see it.
 SAMPLE_SHARE = "sample_data"
-# DuckDB's own catalogs. They hold no project data.
-BUILTIN_DATABASES = ("memory", "system", "temp")
+# DuckDB's and MotherDuck's own catalogs. They hold no project data.
+BUILTIN_DATABASES = ("memory", "system", "temp", "md_information_schema")
 
 app = typer.Typer(help="Apply and check the MotherDuck access SQL.")
 

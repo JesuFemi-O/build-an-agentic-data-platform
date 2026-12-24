@@ -273,6 +273,12 @@ def test_check_allows_an_empty_default_database(fake):
     assert result.exit_code == 0, result.output
 
 
+def test_check_allows_the_motherduck_catalog(fake):
+    fake.add_database("md_information_schema", {"main": ["databases"]})
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 0, result.output
+
+
 def test_check_fails_when_the_default_database_holds_data(fake):
     fake.add_database("my_db", {"main": ["copied_emails"]})
     result = runner.invoke(warehouse.app, ["check"])
