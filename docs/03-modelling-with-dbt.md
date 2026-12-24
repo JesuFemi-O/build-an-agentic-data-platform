@@ -40,7 +40,7 @@ A **layer** is a group of models with one job. When a number looks wrong, you ch
 
 A **view** stores only the SQL and reads its input at query time. A **table** stores the rows. Staging views copy no data, so they always match `raw` after a replay. A replay is a new parse run over loaded mail.
 
-dbt reads the `raw` database and writes two databases. Staging and intermediate go to `analytics`, and the marts go to `marts` ([M4](04-prod-and-access.md) says why). You can delete both and build them again from `raw`, with no email download. The settings live in `transform/dbt_project.yml`.
+dbt reads the `raw` database and writes two databases. Staging, intermediate and the seeds go to `analytics`, and the marts go to `marts` ([M4](04-prod-and-access.md) says why). You can delete both and build them again from `raw`, with no email download. The settings live in `transform/dbt_project.yml`.
 
 These are the models:
 

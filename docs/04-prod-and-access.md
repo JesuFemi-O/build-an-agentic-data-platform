@@ -178,14 +178,17 @@ A program started from your shell inherits the shell's **environment variables**
 **First layer: the token is not there.**
 
 - Keep the write token outside the repo folder, for example in `~/.config/adp/prod.env`.
+- Keep the read scaling token in another file, `~/.config/adp/reader.env`.
 - Never put it in `.env` or any other repo file. If it is in `.env`, `adp` skips it and logs a warning.
 - Export it only in a shell that does not start an agent.
+
+A file outside the repo only stops an agent from reading it with the repo. A script that an agent runs can still read `~/.config/adp/prod.env`. A password manager is stronger, because no file holds the token. A **sandbox**, which limits what a program can open, also closes this gap.
 
 **Second layer: deny rules.** `.claude/settings.json` tells the coding agent to refuse commands that look like prod, such as `--target prod`. A rule matches text, so a script can get past it. Treat the rules as a catch for mistakes, not a wall.
 
 The rules also deny `make prod`, each `make prod-*` target and `ingestion.warehouse apply`, the command that writes shares and grants.
 
-The read scaling token may go in an agent's shell. It belongs to `svc_reader`, which gets the marts share and nothing else from us.
+The read scaling token may go in an agent's shell. It belongs to `svc_reader`, which gets the marts share and nothing else from us. To give an agent that token, load `reader.env` only. Never load `prod.env` in a shell that starts an agent.
 
 ## 8. The first prod run
 
@@ -193,7 +196,7 @@ Only a human runs these steps. They write to real MotherDuck databases.
 
 1. In MotherDuck, create the service accounts `svc_pipeline` and `svc_reader`.
 2. Create a read/write token for `svc_pipeline` and a read scaling token for `svc_reader`.
-3. Put them in `~/.config/adp/prod.env`, as `MOTHERDUCK_TOKEN=...` and `MOTHERDUCK_READ_SCALING_TOKEN=...`. Run `chmod 600` on the file, so only your user can read it.
+3. Put `MOTHERDUCK_TOKEN=...` in `~/.config/adp/prod.env`. Put `MOTHERDUCK_READ_SCALING_TOKEN=...` in `~/.config/adp/reader.env`. Run `chmod 600` on both files, so only your user can read them.
 4. Keep the inbox passwords where you set them for dev.
 5. Open your own terminal, with no agent in it.
 
@@ -219,10 +222,10 @@ DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run dbt deps
 Then run the real command:
 
 ```bash
-set -a; . ~/.config/adp/prod.env; set +a; make prod
+set -a; . ~/.config/adp/prod.env; . ~/.config/adp/reader.env; set +a; make prod
 ```
 
-`set -a` tells the shell to export every variable that it sets next. The `.` command reads the file. `set +a` stops the automatic export. `make` then reads the tokens from the environment and never loads a file itself. Close the terminal when you finish, so the tokens go away.
+`set -a` tells the shell to export every variable that it sets next. Each `.` command reads one file. `set +a` stops the automatic export. `make` then reads the tokens from the environment and never loads a file itself. Close the terminal when you finish, so the tokens go away.
 
 `make prod` runs five targets in order, and stops at the first failure:
 
@@ -256,7 +259,7 @@ Keep the URL private. Delete the short-lived token if you made one. Then run `ma
 
 ## 9. The check
 
-A grant that looks right can still be wrong. `make prod-check` logs in as `svc_reader` and tests the result. It first removes the write token from its own environment, so it cannot use it by mistake.
+A grant that looks right can still be wrong. `make prod-check` logs in as `svc_reader` and checks the result. It first removes the write token from its own environment, so it cannot use it by mistake.
 
 It fails in these cases:
 
@@ -303,7 +306,7 @@ The last line of the output was:
 
 **Why does a human run prod?** A mistake there reaches real data and real readers.
 
-**What can still be wrong?** A person can grant another share by hand. A shell with the write token can start an agent. Nothing in this note has run against MotherDuck yet.
+**What can still be wrong?** A person can grant another share by hand. A shell with the write token can start an agent. A script that an agent runs can read a token file. Nothing in this note has run against MotherDuck yet.
 
 ## What you learned
 
@@ -311,7 +314,7 @@ The last line of the output was:
 - On MotherDuck, a token reaches all that its account can reach, and shares are how another account reads data.
 - The free plan cannot filter a share, so the `marts` database is the access boundary.
 - An agent never holds the write token. Deny rules are only a second layer.
-- A check that logs in as the reader tests the result, not the intention.
+- A check that logs in as the reader looks at the result, not the intention.
 
 ## Try it yourself
 

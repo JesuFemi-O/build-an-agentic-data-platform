@@ -70,7 +70,7 @@ destination_type = "motherduck"
 
 `config.toml` is committed to git, so it holds no secrets. dlt enforces this idea with two markers in the source signature. `dlt.config.value` reads a plain setting. `dlt.secrets.value` reads a secret, and dlt looks for it only in environment variables or `.dlt/secrets.toml`. Neither place is committed.
 
-You set the dev database path like this. The value here is fake. Export it in your shell, or put it in `.env`, because `adp` loads `.env` from the repo root:
+You set the dev database path like this. The value here is fake. Export it in your shell. `adp` also loads `.env` from the repo root:
 
 ```sh
 export DESTINATION__RAW_DEV__CREDENTIALS=data/raw.duckdb
