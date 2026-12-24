@@ -28,7 +28,19 @@
       "Bash(* --dest=raw_prod*)",
       "Bash(* --target prod*)",
       "Bash(* --target=prod*)",
-      "Bash(* -t prod*)"
+      "Bash(* -t prod*)",
+      "Bash(*gh api *pending_deployments*)",
+      "Bash(*gh api *environments*)",
+      "Bash(*gh api *secrets*)",
+      "Bash(*gh api *protection*)",
+      "Bash(*gh api *rulesets*)",
+      "Bash(*gh api *dispatches*)",
+      "Bash(*gh api *rerun*)",
+      "Bash(*approveDeployments*)",
+      "Bash(*rejectDeployments*)",
+      "Bash(*gh secret *)",
+      "Bash(*gh workflow run*)",
+      "Bash(*gh run rerun*)"
     ]
   }
 }

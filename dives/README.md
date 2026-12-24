@@ -81,7 +81,13 @@ A human does these steps once, in GitHub and MotherDuck. Agents do not.
 
 Every preview deploy, cleanup and prod deploy waits until you approve it in the run. The jobs hold the `svc_pipeline` write token, which can write `raw` and `analytics`. Agents push branches and can edit these workflows in a PR. ADR 0033 says an agent must never get that token, so a human approves each job that gets it. Before you approve, read the workflow and `dives/` changes in the PR.
 
-The approval has a gap. Agents act on GitHub with your login. An agent with `gh` can approve a pending deployment, or change the environment rules. So the approval protects against collaborators and mistakes. It does not protect against an agent that ignores the rules.
+Agents act on GitHub with your login, and your login is a repo admin. So `.claude/settings.json` denies agents the `gh` commands that get past the approval:
+
+- approve or reject a pending deployment (`gh api *pending_deployments*`, `approveDeployments`, `rejectDeployments`),
+- read or change environments, secrets, branch protection or rulesets (`gh api *environments*`, `*secrets*`, `*protection*`, `*rulesets*`, `gh secret *`),
+- start or rerun a workflow (`gh workflow run`, `gh run rerun`, `gh api *dispatches*`, `*rerun*`).
+
+`tests/test_agent_guard.py` tests these rules. Deny rules match command text, so they stop mistakes only. A script or `bash -c` gets past them. The root issue is that agents use an admin login. A human approval protects against an agent that ignores the rules only when agents use a login without admin rights. #163 makes preview deploys use a weaker token.
 
 The CLI does not read the GitHub Environment of a job. It only checks that the `environment` labels in `motherduck.yml` match, so both targets keep the label `motherduck-production`. The real limit is that preview and prod use the same token. GitHub gives no environment secrets to `pull_request` runs from a fork.
 
