@@ -318,7 +318,7 @@ make dbt-build
 ## Try it yourself
 
 1. Run `make dbt-check`. Then open `transform/models/intermediate/_intermediate__unit_tests.yml`. Change the expected `duplicate_count` in one test, run it again and read the failure. Undo your change.
-2. Run `make dbt-build` on your own data. Count the orders in `marts.fct_orders` where `duplicate_count > 0`, grouped by `service`. Keep the result on your laptop.
+2. Run `make dbt-build` on your own data. Count the orders in `marts.main.fct_orders` where `duplicate_count > 0`, grouped by `service`. Keep the result on your laptop.
 3. In the first Glovo unit test, change the time of `c1` to `08:01`. That is 2 hours 59 minutes before `r1`.
    - Run `make dbt-check`. The test still passes.
    - Change the time to `07:59`. Predict the new expected rows, edit them and run it again.

@@ -29,7 +29,9 @@ analytics:
         TimeZone: UTC
         motherduck_token: "{{ env_var('MOTHERDUCK_TOKEN') }}"
       # MotherDuck has no read-only attach, so dbt could write to `md:raw` here.
-      # The guard in prod is the grants in `warehouse/`: only dlt writes `raw`.
+      # No grant stops it: dbt runs as svc_pipeline, which owns `raw`. The guard
+      # is that dbt models write only to `analytics` and `marts`. The `raw`
+      # sources are read-only by convention, and review keeps them so.
       attach:
         - path: "md:raw"
         - path: "md:marts"
