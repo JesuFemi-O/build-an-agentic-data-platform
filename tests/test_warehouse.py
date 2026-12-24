@@ -258,3 +258,23 @@ def test_check_accepts_marts_attached_from_the_current_url(fake):
     fake.share_paths["marts"] = SHARE_URL
     result = runner.invoke(warehouse.app, ["check"])
     assert result.exit_code == 0, result.output
+
+
+def test_check_allows_the_sample_data_share(fake):
+    fake.shares.append(("sample_data", "md:_share/sample_data/sample-id"))
+    fake.add_database("sample_data", {"nyc": ["taxi"]})
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 0, result.output
+
+
+def test_check_allows_an_empty_default_database(fake):
+    fake.add_database("my_db", {})
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 0, result.output
+
+
+def test_check_fails_when_the_default_database_holds_data(fake):
+    fake.add_database("my_db", {"main": ["copied_emails"]})
+    result = runner.invoke(warehouse.app, ["check"])
+    assert result.exit_code == 1
+    assert "other databases with data: ['my_db']" in result.output

@@ -30,6 +30,11 @@ MARTS_SCHEMA = "main"
 MARTS_PREFIXES = ("fct_", "dim_", "mart_")
 # The reader must never see these databases.
 PRIVATE_DATABASES = ("raw", "analytics")
+# MotherDuck gives every account the public `sample_data` share. It holds no
+# project data, so the reader may see it.
+SAMPLE_SHARE = "sample_data"
+# DuckDB's own catalogs. They hold no project data.
+BUILTIN_DATABASES = ("memory", "system", "temp")
 
 app = typer.Typer(help="Apply and check the MotherDuck access SQL.")
 
@@ -100,17 +105,19 @@ def share_url(con: Any) -> str:
     """Return the URL of the reader's only share. Fail on any other share.
 
     A second share, for example of `analytics`, could expose staging data,
-    so the reader must hold `marts_share` of `marts` and nothing else.
+    so the reader must hold `marts_share` of `marts` and nothing else. Only
+    the public `sample_data` share is allowed too.
     """
     rows = con.execute(
         "select name, url from md_information_schema.shared_with_me order by all"
     ).fetchall()
-    others = [name for name, _ in rows if name != SHARE]
+    others = [name for name, _ in rows if name not in (SHARE, SAMPLE_SHARE)]
     if others:
         raise CheckFailed(f"the reader has other shares: {others}")
-    if not rows:
+    urls = [url for name, url in rows if name == SHARE]
+    if not urls:
         raise CheckFailed(f"the reader has no grant on {SHARE}. Run `apply` first")
-    url = rows[0][1]
+    url = urls[0]
     if not url.startswith(SHARE_URL_PREFIX):
         raise CheckFailed(f"{SHARE} is not a share of the `{SHARE_ALIAS}` database")
     return url
@@ -160,11 +167,30 @@ def visible_tables(con: Any, database: str) -> list[tuple[str, str]]:
     return con.execute(query, [database, database]).fetchall()
 
 
-def check_boundary(con: Any) -> list[str]:
-    """Return the marts tables. Fail if the reader sees more than the marts."""
-    seen = sorted(set(PRIVATE_DATABASES) & set(_databases(con)))
+def _non_empty_databases(con: Any, names: set[str]) -> list[str]:
+    """Return the databases in `names` that hold a table or a view."""
+    return sorted(name for name in names if visible_tables(con, name))
+
+
+def check_databases(con: Any) -> None:
+    """Fail if the reader sees `raw`, `analytics` or another database with data.
+
+    The account's own default database (for example `my_db`) is allowed only
+    while it is empty. `marts` and `sample_data` are allowed.
+    """
+    attached = set(_databases(con))
+    seen = sorted(set(PRIVATE_DATABASES) & attached)
     if seen:
         raise CheckFailed(f"the reader can see the databases {seen}")
+    allowed = {SHARE_ALIAS, SAMPLE_SHARE, *BUILTIN_DATABASES}
+    filled = _non_empty_databases(con, attached - allowed)
+    if filled:
+        raise CheckFailed(f"the reader can see other databases with data: {filled}")
+
+
+def check_boundary(con: Any) -> list[str]:
+    """Return the marts tables. Fail if the reader sees more than the marts."""
+    check_databases(con)
     tables = visible_tables(con, SHARE_ALIAS)
     leaked = sorted(
         f"{schema}.{table}"
