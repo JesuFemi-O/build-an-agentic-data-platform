@@ -53,10 +53,10 @@ jobs:
       - name: Allow Dives that read marts only
         run: |
           set -euo pipefail
-          for target in preview prod; do
-            md-blueprints render --root dives --target "$target" --branch guard/check \
-              > "$RUNNER_TEMP/render-$target.json"
-          done
+          # --branch is for the preview target only.
+          md-blueprints render --root dives --target preview --branch guard/check \
+            > "$RUNNER_TEMP/render-preview.json"
+          md-blueprints render --root dives --target prod > "$RUNNER_TEMP/render-prod.json"
           python3 - "$RUNNER_TEMP"/render-*.json <<'PY'
           import json
           import sys
