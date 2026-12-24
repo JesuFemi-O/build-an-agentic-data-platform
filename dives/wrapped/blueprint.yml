@@ -1,0 +1,18 @@
+# Placeholder so that `validate` has a package. Issue #157 builds this Dive.
+# `deploy: false` keeps it out of every deployment until then.
+schemaVersion: 1
+name: wrapped
+title: Wrapped
+description: Placeholder for the Wrapped Dive. It reads no data yet.
+
+resources:
+  dives:
+    wrapped:
+      title: Wrapped
+      source: src/dive.tsx
+      status: draft
+      deploy: false
+      requiredResources: []
+      targets:
+        preview:
+          title: Wrapped:${target.branch} (Preview)

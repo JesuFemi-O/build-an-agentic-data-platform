@@ -33,6 +33,9 @@ logs/
 .claude/settings.local.json
 .claude/worktrees/
 
+# Dives local preview app, copied from the md-blueprints CLI
+dives/.dive-preview/
+
 # OS / editors
 .DS_Store
 .idea/

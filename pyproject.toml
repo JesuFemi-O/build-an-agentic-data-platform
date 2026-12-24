@@ -24,6 +24,9 @@ package = true
 module-name = "ingestion"
 module-root = ""
 
+[tool.uv.sources]
+md-blueprints = { url = "https://github.com/motherduckdb/motherduck-blueprints/releases/download/v0.14.0/md_blueprints-0.14.0-py3-none-any.whl" }
+
 [project.scripts]
 adp = "ingestion.cli:app"
 
@@ -47,6 +50,7 @@ max-statements = 40
 
 [dependency-groups]
 dev = [
+    "md-blueprints",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
     "sqlfluff>=3.4",
