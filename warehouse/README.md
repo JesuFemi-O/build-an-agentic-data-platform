@@ -32,9 +32,9 @@ uv run python -m ingestion.warehouse check                  # as svc_reader
 
 - `apply` connects with `MOTHERDUCK_TOKEN`, the read/write token of `svc_pipeline`.
 - If `ADP_OWNER_USER` is set, `apply` also grants `marts_share` to that MotherDuck user, so the org owner can read the marts in the UI. The username stays out of the repo. Put it in `~/.config/adp/prod.env` next to the token. The owner then attaches the share once, as `svc_reader` does (below).
-- `check` connects with `MOTHERDUCK_READ_SCALING_TOKEN`, the read scaling token of `svc_reader`. It attaches the share as `marts` if needed. It prints the row count of each marts table. It fails if the reader can see `raw` or `analytics`, or if the share holds a table that is not a marts model (`fct_`, `dim_` or `mart_` in `main`). It also fails if the reader has any share other than `marts_share`, or if the URL of `marts_share` does not start with `md:_share/marts_share/`. MotherDuck's public `sample_data` share is allowed. The account's default database, for example `my_db`, is allowed while it holds no tables. MotherDuck's own `md_information_schema` is allowed.
+- `check` connects with `MOTHERDUCK_READ_SCALING_TOKEN`, the token of `svc_reader`. On the free plan it is a read/write token, because the plan has no read scaling (#176). The grants keep `svc_reader` to `marts_share`. It attaches the share as `marts` if needed. It prints the row count of each marts table. It fails if the reader can see `raw` or `analytics`, or if the share holds a table that is not a marts model (`fct_`, `dim_` or `mart_` in `main`). It also fails if the reader has any share other than `marts_share`, or if the URL of `marts_share` does not start with `md:_share/marts_share/`. MotherDuck's public `sample_data` share is allowed. The account's default database, for example `my_db`, is allowed while it holds no tables. MotherDuck's own `md_information_schema` is allowed.
 
-A read scaling token cannot attach a database. The first attach of the share needs a read/write token of `svc_reader`, once. Impersonate `svc_reader` in the MotherDuck UI, or use a short-lived read/write token, and run `ATTACH '<share url>' AS marts`. Get the URL from `FROM md_information_schema.shared_with_me`.
+A read/write reader token attaches the share itself. A read scaling token cannot attach a database. Then the first attach needs a read/write token of `svc_reader`, once. Impersonate `svc_reader` in the MotherDuck UI, or use a short-lived read/write token, and run `ATTACH '<share url>' AS marts`. Get the URL from `FROM md_information_schema.shared_with_me`.
 
 Tests replace the DuckDB connection, so CI never connects to MotherDuck.
 
@@ -43,7 +43,7 @@ Tests replace the DuckDB connection, so CI never connects to MotherDuck.
 The `make prod-*` targets read the tokens from the environment only. They never load a file, so the tokens stay outside the repo. Each target stops with a short message if its token is not set. The targets set the `raw_prod` database to `raw`. dbt `--target prod` reads `raw` and builds `analytics` and `marts` (`transform/profiles.yml`).
 
 1. In MotherDuck, create the service accounts `svc_pipeline` and `svc_reader`.
-2. Create a read/write token for `svc_pipeline` and a read scaling token for `svc_reader`.
+2. Create a read/write token for `svc_pipeline` and a read/write token for `svc_reader`.
 3. Keep each token in its own file outside the repo. Give only your user access to them (`chmod 600`):
    - `~/.config/adp/prod.env` holds `MOTHERDUCK_TOKEN=...`, the write token.
    - `~/.config/adp/reader.env` holds `MOTHERDUCK_READ_SCALING_TOKEN=...`, the reader token.
@@ -67,7 +67,7 @@ The `make prod-*` targets read the tokens from the environment only. They never 
    set -a; . ~/.config/adp/reader.env; set +a; make prod-check
    ```
 
-7. If `check` says there is no grant, or the counts are old, wait a few minutes and run `make prod-check` again. Read scaling replicas and automatic share updates can be a few minutes behind.
+7. If `check` says there is no grant, or the counts are old, wait a few minutes and run `make prod-check` again. Automatic share updates can be a few minutes behind.
 
 Later runs use the same command. Every step is written to run again, but a repeated `grant` is not yet confirmed. A failed step stops the run. Fix it, then run that target and the targets after it.
 
@@ -88,7 +88,7 @@ The runner starts with no dlt state. dlt restores each pipeline's state, with th
 | Secret | Value |
 | --- | --- |
 | `MOTHERDUCK_TOKEN` | The read/write token of `svc_pipeline` |
-| `MOTHERDUCK_READ_SCALING_TOKEN` | The read scaling token of `svc_reader`. Only the last step gets it |
+| `MOTHERDUCK_READ_SCALING_TOKEN` | The token of `svc_reader`. Only the last step gets it |
 | `ADP_OWNER_USER` | Your MotherDuck username |
 | `SOURCES__INBOX__PERSONAL__EMAIL_ACCOUNT` | The Gmail address of the `personal` inbox |
 | `SOURCES__INBOX__PERSONAL__PASSWORD` | Its app password |

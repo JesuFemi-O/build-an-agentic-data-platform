@@ -4,6 +4,9 @@
 # The token comes from MOTHERDUCK_READ_SCALING_TOKEN if it is set. Otherwise it
 # comes from ADP_READER_ENV (default ~/.config/adp/reader.env). The script never
 # prints the token. It never starts with the write token (ADR 0033).
+# On the MotherDuck free plan, svc_reader has a read/write token, because the
+# plan has no read scaling. Grants, not the token type, keep the agent to the
+# marts: svc_reader gets only marts_share, and a share is read-only.
 # ADP_READER_SERVER replaces the server command. Only the tests set it.
 set -eu
 
@@ -58,10 +61,12 @@ for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   esac
 done
 
-# An export keeps the token out of the process list. Read-only is the server
-# default, and the server then refuses a read/write token. So never pass
-# --read-write.
+# An export keeps the token out of the process list.
 motherduck_token=$token
 export motherduck_token
+# In read-only mode, 1.1.1 refuses any token that is not a read scaling token.
+# So the server runs with --read-write. It can then write only to databases
+# that svc_reader owns, and `make prod-check` fails if one of them holds data.
+# SaaS mode stops it from reading or writing local files.
 # shellcheck disable=SC2086 # SERVER is a command and its arguments.
-exec $SERVER --db-path md: --motherduck-saas-mode
+exec $SERVER --db-path md: --motherduck-saas-mode --read-write

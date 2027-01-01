@@ -85,7 +85,7 @@ def test_launcher_loads_the_reader_file(launch, tmp_path: Path) -> None:
     result = launch(reader)
     assert result.returncode == 0, result.stderr
     assert _lines(result) == [
-        "args: --db-path md: --motherduck-saas-mode",
+        "args: --db-path md: --motherduck-saas-mode --read-write",
         "token-ok",
     ]
     _assert_no_token(result)
@@ -100,7 +100,7 @@ def test_launcher_prefers_the_environment(launch, tmp_path: Path) -> None:
 
 
 def test_launcher_gives_the_server_a_clean_environment(launch, tmp_path: Path) -> None:
-    """The server reads MCP_READ_WRITE and other MCP_* flags from the shell."""
+    """The server reads MCP_* flags, such as MCP_INIT_SQL, from the shell."""
     shell = {
         "MCP_READ_WRITE": "true",
         "MCP_ALLOW_SWITCH_DATABASES": "true",
@@ -160,10 +160,15 @@ def test_launcher_fails_without_a_token(launch, tmp_path: Path) -> None:
     assert "args:" not in result.stdout
 
 
-def test_launcher_pins_a_read_only_server() -> None:
+def test_launcher_pins_a_saas_mode_server() -> None:
+    """The free plan has no read scaling, so the reader runs read/write (#176).
+
+    Grants keep svc_reader to marts_share. SaaS mode keeps it off local files.
+    """
     text = LAUNCHER.read_text()
     assert "uvx mcp-server-motherduck@1.1.1" in text
-    assert "exec $SERVER --db-path md: --motherduck-saas-mode\n" in text
+    line = "exec $SERVER --db-path md: --motherduck-saas-mode --read-write\n"
+    assert line in text
     assert os.access(LAUNCHER, os.X_OK)
 
 
@@ -173,6 +178,11 @@ def test_reader_server_gets_no_token_from_mcp_json() -> None:
     text = (ROOT / ".mcp.json").read_text()
     for word in ("MOTHERDUCK_TOKEN", "prod.env", ".env.prod", "--read-write"):
         assert word not in text
+
+
+def test_duckdb_dev_stays_read_only() -> None:
+    args = _servers()["duckdb-dev"]["args"]
+    assert "--read-write" not in args
 
 
 def test_duckdb_dev_sets_the_mcp_flags_off() -> None:
