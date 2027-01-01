@@ -95,7 +95,7 @@ The runner starts with no dlt state. dlt restores each pipeline's state, with th
 | `SOURCES__INBOX__SECONDARY__EMAIL_ACCOUNT` | The Gmail address of the `secondary` inbox |
 | `SOURCES__INBOX__SECONDARY__PASSWORD` | Its app password |
 
-`.dlt/config.toml` has `profiles = ["personal"]`, so only the `personal` inbox runs. Add the two `SECONDARY` secrets only when a PR adds `"secondary"` to `profiles`.
+`.dlt/config.toml` has `profiles = ["personal", "secondary"]`, so the daily refresh reads both inboxes and needs all four inbox secrets. To read one inbox only, remove its name from `profiles`.
 
 ### Why this environment has no reviewer
 
