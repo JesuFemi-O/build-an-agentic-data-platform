@@ -18,7 +18,13 @@ The MotherDuck free plan has no read scaling, so `svc_reader` has a normal read/
 - The token file name contains `prod` in any case, for example `Prod.env`, or the file links to one.
 - The token file sets `MOTHERDUCK_TOKEN`.
 
-The server gets only `HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, the locale and the token. So an `MCP_*` flag in the shell, such as `MCP_READ_WRITE`, does not reach it. The server runs with `--read-write`, because in read-only mode 1.1.1 refuses any token that is not a read scaling token. Grants, not the token type, keep the agent to the marts. `svc_reader` sees only `marts_share`, and a share is read-only. It can write only to databases that it owns. `make prod-check` fails if one of them holds data. SaaS mode keeps the server off local files ([ADR 0034](../docs/decisions/warehouse/0034-marts-database.md)).
+The server gets only `HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, the locale and the token. So an `MCP_*` flag in the shell, such as `MCP_READ_WRITE`, does not reach it. The server runs with `--read-write`, because in read-only mode 1.1.1 refuses any token that is not a read scaling token. Grants, not the token type, keep the agent to the marts. `svc_reader` sees only `marts_share`, and a share is read-only. It can write only to databases that it owns. A later `make prod-check` fails if one of them still holds data. SaaS mode keeps the server off local files ([ADR 0034](../docs/decisions/warehouse/0034-marts-database.md)).
+
+**Known gap.** The launcher checks variable names, not whose token it is. Say a write token, for example of `svc_pipeline`, goes in `reader.env` under the name `MOTHERDUCK_READ_SCALING_TOKEN`. The server then starts read/write with that token, with write access to `raw`, `analytics` and `marts`. Before the free plan, the read-only server refused such a token. After each change to `reader.env`, run `make prod-check` with the same file. It fails if the token can see `raw` or `analytics`:
+
+```bash
+set -a; . ~/.config/adp/reader.env; set +a; make prod-check
+```
 
 ## Where to start
 

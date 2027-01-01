@@ -80,7 +80,7 @@ env -u MOTHERDUCK_READ_SCALING_TOKEN ADP_READER_ENV=.../missing.env sh scripts/m
 mcp-reader: set MOTHERDUCK_READ_SCALING_TOKEN, or put it in .../missing.env.
 ```
 
-The launcher does not print the token, and `.mcp.json` does not hold it. This is not a wall against all code. A script that an agent runs can still read a file that your user can read. So the token in this file must reach only the marts. The launcher starts the server with `--read-write`, because the pinned 1.1.1 refuses a read/write token in read-only mode. Grants, not the token type, keep the agent to the marts. `svc_reader` gets only `marts_share`, and a share is read-only. It can write only to databases that it owns, and `make prod-check` fails if one of them holds data ([ADR 0033](decisions/access/0033-agents-cannot-reach-prod.md)).
+The launcher does not print the token, and `.mcp.json` does not hold it. This is not a wall against all code. A script that an agent runs can still read a file that your user can read. So the token in this file must reach only the marts. The launcher starts the server with `--read-write`, because the pinned 1.1.1 refuses a read/write token in read-only mode. Grants, not the token type, keep the agent to the marts. `svc_reader` gets only `marts_share`, and a share is read-only. It can write only to databases that it owns. A later `make prod-check` fails if one of them still holds data ([ADR 0033](decisions/access/0033-agents-cannot-reach-prod.md)).
 
 The tests run the launcher with fake tokens and a fake server:
 

@@ -66,7 +66,9 @@ motherduck_token=$token
 export motherduck_token
 # In read-only mode, 1.1.1 refuses any token that is not a read scaling token.
 # So the server runs with --read-write. It can then write only to databases
-# that svc_reader owns, and `make prod-check` fails if one of them holds data.
+# that svc_reader owns. A later `make prod-check` fails if one of them still
+# holds data. The launcher checks names, not whose token it is. So a write
+# token put under the reader's name also starts, read/write (see README.md).
 # SaaS mode stops it from reading or writing local files.
 # shellcheck disable=SC2086 # SERVER is a command and its arguments.
 exec $SERVER --db-path md: --motherduck-saas-mode --read-write
