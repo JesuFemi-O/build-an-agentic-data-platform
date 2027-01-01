@@ -188,7 +188,7 @@ A file outside the repo only stops an agent from reading it with the repo. A scr
 
 The rules also deny `make prod`, each `make prod-*` target and `ingestion.warehouse apply`, the command that writes shares and grants.
 
-The read scaling token may go in an agent's shell. It belongs to `svc_reader`, which gets the marts share and nothing else from us. To give an agent that token, load `reader.env` only. Never load `prod.env` in a shell that starts an agent.
+The read scaling token may go to an agent's tools. It belongs to `svc_reader`, which gets the marts share and nothing else from us. `scripts/mcp-reader.sh` starts the `motherduck-reader` MCP server with the token from `reader.env`. The token is not in the agent's shell. The script refuses to start if `MOTHERDUCK_TOKEN` is set, or if its file is a prod file. Never load `prod.env` in a shell that starts an agent.
 
 ## 8. The first prod run
 

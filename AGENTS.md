@@ -24,6 +24,7 @@ transform/   dbt project
 warehouse/   SQL for shares and grants (RBAC as code)
 dives/       Dives as code (Blueprints layout)
 flights/     pipelines packaged for MotherDuck Flights
+scripts/     launchers for agent tools (the motherduck-reader MCP server)
 docs/        plan, teaching notes, ADRs
 tests/       tests and redacted fixtures
 ```

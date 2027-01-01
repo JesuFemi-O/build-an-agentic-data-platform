@@ -2,12 +2,21 @@
   "mcpServers": {
     "duckdb-dev": {
       "command": "uvx",
-      "args": ["mcp-server-motherduck@1.1.1", "--db-path", "${PWD}/data/analytics.duckdb"]
+      "args": [
+        "mcp-server-motherduck@1.1.1",
+        "--db-path",
+        "${PWD}/data/analytics.duckdb",
+        "--init-sql",
+        "ATTACH IF NOT EXISTS '${PWD}/data/marts.duckdb' AS marts (READ_ONLY); SET enable_external_access = false;"
+      ],
+      "env": {
+        "MCP_READ_WRITE": "false",
+        "MCP_ALLOW_SWITCH_DATABASES": "false",
+        "MCP_TRANSPORT": "stdio"
+      }
     },
     "motherduck-reader": {
-      "command": "uvx",
-      "args": ["mcp-server-motherduck@1.1.1", "--db-path", "md:", "--motherduck-saas-mode"],
-      "env": { "motherduck_token": "${MOTHERDUCK_READ_SCALING_TOKEN}" }
+      "command": "${PWD}/scripts/mcp-reader.sh"
     },
     "dbt": {
       "command": "uvx",

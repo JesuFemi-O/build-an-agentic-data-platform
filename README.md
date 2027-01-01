@@ -44,6 +44,7 @@ Each folder has its own `README.md` that explains what lives there.
 | `warehouse/` | Access rules as code: MotherDuck shares and grants |
 | `dives/` | Dashboards as code |
 | `flights/` | Pipelines packaged to run on MotherDuck |
+| `scripts/` | Launchers that start tools for agents, such as the MotherDuck MCP server |
 | `docs/` | The plan, teaching notes, decisions and the writing style |
 | `tests/` | Tests and redacted fixtures |
 
