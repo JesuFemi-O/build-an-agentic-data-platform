@@ -71,6 +71,55 @@ The `make prod-*` targets read the tokens from the environment only. They never 
 
 Later runs use the same command. Every step is written to run again, but a repeated `grant` is not yet confirmed. A failed step stops the run. Fix it, then run that target and the targets after it.
 
+## Daily refresh
+
+`.github/workflows/refresh.yml` runs the `make prod` targets every day at 05:00 UTC (06:00 in Lagos). It runs on `main` only, in the GitHub Environment `motherduck-schedule`.
+
+The runner starts with no dlt state. dlt restores each pipeline's state, with the inbox and FX cursors, from the `_dlt_pipeline_state` table in MotherDuck. A new run continues from the last run.
+
+### One-time set-up
+
+1. In the repo settings, open **Environments** and create `motherduck-schedule`.
+2. Under **Deployment branches and tags**, pick **Selected branches** and add `main`.
+3. Add no required reviewer, so the daily run does not wait.
+4. In Gmail, create an app password for each inbox. Google shows it under **Security, App passwords**. It needs 2-step verification.
+5. Add these environment secrets:
+
+| Secret | Value |
+| --- | --- |
+| `MOTHERDUCK_TOKEN` | The read/write token of `svc_pipeline` |
+| `MOTHERDUCK_READ_SCALING_TOKEN` | The read scaling token of `svc_reader`. Only the last step gets it |
+| `ADP_OWNER_USER` | Your MotherDuck username |
+| `SOURCES__INBOX__PERSONAL__EMAIL_ACCOUNT` | The Gmail address of the `personal` inbox |
+| `SOURCES__INBOX__PERSONAL__PASSWORD` | Its app password |
+| `SOURCES__INBOX__SECONDARY__EMAIL_ACCOUNT` | The Gmail address of the `secondary` inbox |
+| `SOURCES__INBOX__SECONDARY__PASSWORD` | Its app password |
+
+`.dlt/config.toml` has `profiles = ["personal"]`, so only the `personal` inbox runs. Add the two `SECONDARY` secrets only when a PR adds `"secondary"` to `profiles`.
+
+### Why this environment has no reviewer
+
+`motherduck-production` needs an approval, because a PR can change the Dives workflow. This environment needs none:
+
+- It accepts `main` only, so only merged code gets the secrets.
+- A human merges every PR (ADR 0025).
+- `.claude/settings.json` denies agents `gh workflow run`, `gh run rerun` and deploy approvals (ADR 0033).
+
+The remaining risk: a login with admin rights can push to `main` past the branch rules. The next run then uses the `svc_pipeline` token with that code. Dives deploys share the same token, see #163.
+
+### Run it by hand
+
+Open the **Actions** tab, pick **refresh**, then **Run workflow** on `main`. A run from another branch skips the job.
+
+### Public logs
+
+The repo is public, so the logs are public. Each `make` step runs through `ingestion/public_log.py`. It prints lines that match a known format of names, counts and dates. It hides other lines, and error details, and prints the count of hidden lines. The workflow uploads no artifacts. dbt does not store failing rows, because no model or test sets `store_failures`.
+
+If a step fails, read the error in private:
+
+- `uv run adp runs --dest raw_prod` shows the ledger rows with the full error.
+- Run the failed `make` target in your own shell.
+
 ## MotherDuck docs
 
 - [CREATE DATABASE](https://motherduck.com/docs/sql-reference/motherduck-sql-reference/create-database/)
