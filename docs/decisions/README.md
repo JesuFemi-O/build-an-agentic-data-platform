@@ -44,3 +44,4 @@ Architecture Decision Records (ADRs) for this platform. Each one explains a choi
 | [0032](ingestion/0032-parser-sent-at-and-receipt-flags.md) | Parsers can read the email date, and receipts carry two quality flags | ingestion | accepted | D2 |
 | [0033](access/0033-agents-cannot-reach-prod.md) | Agents cannot hold prod tokens or run prod targets | access | accepted | — |
 | [0034](warehouse/0034-marts-database.md) | Write the marts to their own database, and share all of it | warehouse | accepted | M4 |
+| [0035](access/0035-reader-token-on-the-free-plan.md) | The reader uses a normal token on the free plan, and its grant keeps it to the marts | access | proposed | M6 |
