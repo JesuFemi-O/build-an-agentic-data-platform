@@ -16,8 +16,9 @@ fail() {
 }
 
 # A shell that holds the write token must not start an agent or its servers.
-if [ -n "${MOTHERDUCK_TOKEN+set}" ]; then
-  fail "MOTHERDUCK_TOKEN is set. Start Claude from a shell without the write token."
+# The server reads motherduck_token too, so check the name in any case.
+if env | grep -qi '^motherduck_token='; then
+  fail "MOTHERDUCK_TOKEN or motherduck_token is set. Start Claude from a shell without it."
 fi
 
 # Resolve links, so a reader.env link to prod.env is refused too.
@@ -25,7 +26,8 @@ resolved=$READER_ENV
 if [ -e "$READER_ENV" ] && command -v realpath >/dev/null 2>&1; then
   resolved=$(realpath "$READER_ENV")
 fi
-case "$(basename "$READER_ENV") $(basename "$resolved")" in
+names=$(basename "$READER_ENV")" "$(basename "$resolved")
+case "$(printf '%s' "$names" | tr '[:upper:]' '[:lower:]')" in
   *prod*) fail "refusing $READER_ENV: it names a prod file, not the reader file." ;;
 esac
 
@@ -35,7 +37,7 @@ if [ -z "$token" ] && [ -f "$READER_ENV" ]; then
   token=$(env -i HOME="$HOME" PATH="$PATH" /bin/sh -c '
     set -a
     . "$1" >/dev/null 2>&1 || exit 3
-    [ -z "${MOTHERDUCK_TOKEN+set}" ] || exit 4
+    ! env | grep -qi "^motherduck_token=" || exit 4
     printf "%s" "${MOTHERDUCK_READ_SCALING_TOKEN:-}"
   ' mcp-reader "$READER_ENV") || case $? in
     4) fail "$READER_ENV sets MOTHERDUCK_TOKEN. Keep the write token out of it." ;;
@@ -46,10 +48,19 @@ if [ -z "$token" ]; then
   fail "set MOTHERDUCK_READ_SCALING_TOKEN, or put it in $READER_ENV."
 fi
 
-# The server reads motherduck_token. An export keeps the token out of the
-# process list. Read-only is the server default, and the server then refuses
-# a read/write token. So never pass --read-write.
-unset MOTHERDUCK_READ_SCALING_TOKEN
+# The server takes every flag from an MCP_* variable too, MCP_READ_WRITE
+# included. So the server gets only the variables below. The subshell skips
+# a variable that the shell cannot unset.
+for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
+  case $name in
+    HOME | PATH | TMPDIR | USER | LOGNAME | LANG | LC_*) ;;
+    *) { (unset "$name") 2>/dev/null && unset "$name"; } || true ;;
+  esac
+done
+
+# An export keeps the token out of the process list. Read-only is the server
+# default, and the server then refuses a read/write token. So never pass
+# --read-write.
 motherduck_token=$token
 export motherduck_token
 # shellcheck disable=SC2086 # SERVER is a command and its arguments.

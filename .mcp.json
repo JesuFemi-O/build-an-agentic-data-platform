@@ -7,8 +7,13 @@
         "--db-path",
         "${PWD}/data/analytics.duckdb",
         "--init-sql",
-        "ATTACH '${PWD}/data/marts.duckdb' AS marts (READ_ONLY); SET enable_external_access = false; SET lock_configuration = true;"
-      ]
+        "ATTACH IF NOT EXISTS '${PWD}/data/marts.duckdb' AS marts (READ_ONLY); SET enable_external_access = false;"
+      ],
+      "env": {
+        "MCP_READ_WRITE": "false",
+        "MCP_ALLOW_SWITCH_DATABASES": "false",
+        "MCP_TRANSPORT": "stdio"
+      }
     },
     "motherduck-reader": {
       "command": "${PWD}/scripts/mcp-reader.sh"

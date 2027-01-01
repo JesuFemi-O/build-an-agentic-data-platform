@@ -18,13 +18,16 @@ LAUNCHER = ROOT / "scripts" / "mcp-reader.sh"
 FAKE_READER = "md_fake_reader_token"
 FAKE_WRITER = "md_fake_write_token"
 
-# The fake server prints its arguments and checks the token. It never prints it.
+# The fake server prints its arguments, checks the token and prints the names
+# of its variables. It never prints a value.
 FAKE_SERVER = f"""#!/bin/sh
 echo "args: $*"
 [ "${{motherduck_token:-}}" = "{FAKE_READER}" ] && echo token-ok
-[ -z "${{MOTHERDUCK_TOKEN+set}}" ] || echo write-token-set
-[ -z "${{MOTHERDUCK_READ_SCALING_TOKEN+set}}" ] || echo reader-var-set
+env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/name: \\1/p'
 """
+# The launcher passes these and LC_*. The fake server's own shell adds SHELL_NAMES.
+SERVER_NAMES = {"HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "LANG", "motherduck_token"}
+SHELL_NAMES = {"PWD", "SHLVL", "_"}
 
 
 def _servers() -> dict:
@@ -63,13 +66,25 @@ def _assert_no_token(result: subprocess.CompletedProcess) -> None:
         assert token not in result.stdout + result.stderr
 
 
+def _lines(result: subprocess.CompletedProcess) -> list[str]:
+    return [line for line in result.stdout.splitlines() if not line.startswith("name:")]
+
+
+def _names(result: subprocess.CompletedProcess) -> set[str]:
+    return {
+        line.removeprefix("name: ")
+        for line in result.stdout.splitlines()
+        if line.startswith("name:")
+    }
+
+
 def test_launcher_loads_the_reader_file(launch, tmp_path: Path) -> None:
     reader = _env_file(
         tmp_path, "reader.env", f"MOTHERDUCK_READ_SCALING_TOKEN={FAKE_READER}\n"
     )
     result = launch(reader)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == [
+    assert _lines(result) == [
         "args: --db-path md: --motherduck-saas-mode",
         "token-ok",
     ]
@@ -80,31 +95,53 @@ def test_launcher_prefers_the_environment(launch, tmp_path: Path) -> None:
     result = launch(tmp_path / "missing.env", MOTHERDUCK_READ_SCALING_TOKEN=FAKE_READER)
     assert result.returncode == 0, result.stderr
     assert "token-ok" in result.stdout
-    assert "reader-var-set" not in result.stdout
+    assert "MOTHERDUCK_READ_SCALING_TOKEN" not in _names(result)
     _assert_no_token(result)
 
 
-def test_launcher_refuses_the_write_token_in_env(launch, tmp_path: Path) -> None:
+def test_launcher_gives_the_server_a_clean_environment(launch, tmp_path: Path) -> None:
+    """The server reads MCP_READ_WRITE and other MCP_* flags from the shell."""
+    shell = {
+        "MCP_READ_WRITE": "true",
+        "MCP_ALLOW_SWITCH_DATABASES": "true",
+        "MCP_INIT_SQL": "select 1",
+        "SOME_OTHER_SECRET": "fake",
+    }
+    result = launch(
+        tmp_path / "missing.env", MOTHERDUCK_READ_SCALING_TOKEN=FAKE_READER, **shell
+    )
+    assert result.returncode == 0, result.stderr
+    names = _names(result)
+    assert "motherduck_token" in names
+    extra = {n for n in names - SERVER_NAMES - SHELL_NAMES if not n.startswith("LC_")}
+    assert extra == set()
+
+
+@pytest.mark.parametrize("name", ["MOTHERDUCK_TOKEN", "motherduck_token"])
+def test_launcher_refuses_the_write_token_in_env(
+    launch, tmp_path: Path, name: str
+) -> None:
     reader = _env_file(
         tmp_path, "reader.env", f"MOTHERDUCK_READ_SCALING_TOKEN={FAKE_READER}\n"
     )
-    result = launch(reader, MOTHERDUCK_TOKEN=FAKE_WRITER)
+    result = launch(reader, **{name: FAKE_WRITER})
     assert result.returncode != 0
     assert "args:" not in result.stdout
     _assert_no_token(result)
 
 
-def test_launcher_refuses_a_file_with_the_write_token(launch, tmp_path: Path) -> None:
-    text = (
-        f"MOTHERDUCK_TOKEN={FAKE_WRITER}\nMOTHERDUCK_READ_SCALING_TOKEN={FAKE_READER}\n"
-    )
+@pytest.mark.parametrize("name", ["MOTHERDUCK_TOKEN", "motherduck_token"])
+def test_launcher_refuses_a_file_with_the_write_token(
+    launch, tmp_path: Path, name: str
+) -> None:
+    text = f"{name}={FAKE_WRITER}\nMOTHERDUCK_READ_SCALING_TOKEN={FAKE_READER}\n"
     result = launch(_env_file(tmp_path, "reader.env", text))
     assert result.returncode != 0
     assert "args:" not in result.stdout
     _assert_no_token(result)
 
 
-@pytest.mark.parametrize("name", ["prod.env", ".env.prod"])
+@pytest.mark.parametrize("name", ["prod.env", ".env.prod", "Prod.env", "PROD.ENV"])
 def test_launcher_refuses_prod_files(launch, tmp_path: Path, name: str) -> None:
     prod = _env_file(tmp_path, name, f"MOTHERDUCK_READ_SCALING_TOKEN={FAKE_READER}\n")
     link = tmp_path / "reader.env"
@@ -138,6 +175,15 @@ def test_reader_server_gets_no_token_from_mcp_json() -> None:
         assert word not in text
 
 
+def test_duckdb_dev_sets_the_mcp_flags_off() -> None:
+    """The server reads MCP_* flags from the shell. The env block wins."""
+    assert _servers()["duckdb-dev"]["env"] == {
+        "MCP_READ_WRITE": "false",
+        "MCP_ALLOW_SWITCH_DATABASES": "false",
+        "MCP_TRANSPORT": "stdio",
+    }
+
+
 def _dev_init_sql(data_dir: Path) -> str:
     args = _servers()["duckdb-dev"]["args"]
     assert args[:3] == [
@@ -168,3 +214,17 @@ def test_duckdb_dev_reads_marts_and_writes_nothing(tmp_path: Path) -> None:
             con.execute(sql)
     con.close()
     assert not (tmp_path / "out.csv").exists()
+
+
+def test_duckdb_dev_init_sql_runs_on_parallel_connections(tmp_path: Path) -> None:
+    """Parallel tool calls open connections that share one DuckDB instance."""
+    for name in ("analytics", "marts"):
+        with duckdb.connect(str(tmp_path / f"{name}.duckdb")) as con:
+            con.execute("create table t as select 1 as x")
+    path = str(tmp_path / "analytics.duckdb")
+    cons = [duckdb.connect(path, read_only=True) for _ in range(3)]
+    for con in cons:
+        con.execute(_dev_init_sql(tmp_path))
+    for con in cons:
+        assert con.execute("select x from marts.main.t").fetchall() == [(1,)]
+        con.close()
