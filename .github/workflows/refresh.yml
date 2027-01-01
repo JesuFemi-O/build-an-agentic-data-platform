@@ -1,0 +1,81 @@
+# Refresh prod every day (#169). The steps are the `make prod` targets.
+# Set-up and the reasons for this environment: warehouse/README.md.
+# The repo is public, so its logs are public. Each prod step runs through
+# ingestion/public_log.py, which prints names, counts and dates only.
+# This workflow uploads no artifacts.
+name: refresh
+
+on:
+  schedule:
+    # 05:00 UTC is 06:00 in Lagos.
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: refresh-prod
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh prod
+    # A manual run from another branch stops here. The environment also
+    # allows main only.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: motherduck-schedule
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - run: uv sync --locked
+
+      # Each step gets only the secrets it needs.
+      - name: Check the tokens
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+          MOTHERDUCK_READ_SCALING_TOKEN: ${{ secrets.MOTHERDUCK_READ_SCALING_TOKEN }}
+        run: uv run --no-sync python -m ingestion.public_log -- make prod-tokens
+
+      - name: Create the databases
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+        run: uv run --no-sync python -m ingestion.public_log -- make prod-databases
+
+      # dlt restores the pipeline state (the cursors) from MotherDuck, because
+      # the runner starts with no local state.
+      - name: Load raw
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+          SOURCES__INBOX__PERSONAL__EMAIL_ACCOUNT: ${{ secrets.SOURCES__INBOX__PERSONAL__EMAIL_ACCOUNT }}
+          SOURCES__INBOX__PERSONAL__PASSWORD: ${{ secrets.SOURCES__INBOX__PERSONAL__PASSWORD }}
+          # Used only if `profiles` in .dlt/config.toml lists `secondary`.
+          SOURCES__INBOX__SECONDARY__EMAIL_ACCOUNT: ${{ secrets.SOURCES__INBOX__SECONDARY__EMAIL_ACCOUNT }}
+          SOURCES__INBOX__SECONDARY__PASSWORD: ${{ secrets.SOURCES__INBOX__SECONDARY__PASSWORD }}
+        run: uv run --no-sync python -m ingestion.public_log -- make prod-ingest
+
+      - name: Build the models
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+        run: uv run --no-sync python -m ingestion.public_log -- make prod-build
+
+      - name: Apply the shares and grants
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+          ADP_OWNER_USER: ${{ secrets.ADP_OWNER_USER }}
+        run: uv run --no-sync python -m ingestion.public_log -- make prod-warehouse
+
+      # The reader token only. The write token is not in this step.
+      - name: Check the reader
+        env:
+          MOTHERDUCK_READ_SCALING_TOKEN: ${{ secrets.MOTHERDUCK_READ_SCALING_TOKEN }}
+        run: uv run --no-sync python -m ingestion.public_log -- make prod-check
