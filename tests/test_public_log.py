@@ -42,6 +42,18 @@ SAFE = [
     "Failure in test not_null_fct_orders_order_id (models/marts/_marts.yml)",
     "Got 3 results, configured to fail if != 0",
     "make: *** [prod-ingest] Error 1",
+    "make: *** [Makefile:108: prod-ingest] Error 1",
+    "make[1]: *** [Makefile:108: prod-ingest] Error 2",
+    "[inbox personal/uber] 12 found since 2024-01-01 (cursor not used)",
+    "[inbox personal/uber] new group, reading from UID 1",
+    "[inbox personal] batch 1/3: 100 messages",
+    "[inbox personal] UIDVALIDITY or folder changed, reloading",
+    "Found 17 models, 1 analysis, 102 data tests, 1 seed, 7 sources, 606 macros, "
+    "15 unit tests",
+    "5 of 195 PASS stg_ops__runs::a_failed_run ... [PASS in 0.15s]",
+    "1 of 1 OK loaded seed file main.currencies ... [INSERT 12 in 0.10s]",
+    "2 of 9 ERROR creating sql table model main.fct_orders ... [ERROR in 0.10s]",
+    "3 of 9 SKIP relation main.mart_wrapped ... [SKIP]",
 ]
 
 # Lines that quote data. None of them may print, in whole or in part.
@@ -57,6 +69,24 @@ DATA = [
     "Traceback (most recent call last):",
     "    password = 'fake-app-password'",
     "compiled code at target/run/analytics/models/x.sql",
+    # Each safe prefix, followed by data. None may print.
+    "[inbox personal] Example Shop order 4500.00 Sample Street",
+    "[inbox personal] read 4 messages Sample Street",
+    "[factory] inbox__personal__raw_prod loaded 4 rows in 1.0s Sample Street",
+    "[receipts] parsed 1 of 2 (50.0%), 1 failures Example Shop",
+    "Found 2 duplicate values for key example shop",
+    "Found 2 items in your basket",
+    "12 of 195 OK created sql table model marts.main.x ... [OK in 0.01s] Sample Street",
+    "12 of 195 OK Example Shop 4500.00 ... [OK in 0.01s]",
+    "Finished running 7 table models (Sample Street, Example Shop 4500.00)",
+    "Finished running 2 items for Example Shop",
+    "Done. PASS=1 SAMPLE STREET",
+    "Completed with 1 error, Example Shop 4500.00:",
+    "Got 3 results, configured to fail if != 0 Sample Street",
+    "ok: the reader sees 5 marts table(s) and no Sample Street",
+    "ok: 1 run(s) of inbox into raw_prod Sample Street",
+    "marts.fct_orders: 812 rows Sample Street",
+    "make: *** [Sample Street] Error 1 Example Shop",
 ]
 
 REDACTED = {

@@ -22,38 +22,74 @@ CLOCK = re.compile(r"^\d\d:\d\d:\d\d\s+")
 NAME = r"[A-Za-z0-9_.-]+"
 HIDDEN = " (details hidden)"
 
-# Lines that print as they are. Each one holds names, counts or dates only.
+TAG = r"\[inbox [a-z0-9_]+(/[a-z0-9_]+)?\]"
+COUNT = r"[\d,]+"
+# dbt resource nouns in the `Found` and `Finished running` lines.
+NOUN = (
+    r"((table |view |incremental |python )?models?|data tests?|seeds?|macros?"
+    r"|sql operations?|unit tests?|sources?|exposures?|metrics?"
+    r"|semantic models?|saved quer(y|ies)|snapshots?|analys(is|es)|groups?)"
+)
+NOUNS = rf"\d+ {NOUN}(, \d+ {NOUN})*"
+# A dbt node: `main.stg_x`, a test name, or `model::unit_test`.
+NODE = r"[\w.]+(::\w+)?"
+MATERIAL = r"((sql|python) (view|table|incremental) model|seed file)"
+DBT_STEP = (
+    rf"(OK (created {MATERIAL}|loaded {MATERIAL}) {NODE}"
+    rf"|PASS {NODE}|(FAIL|WARN) \d+ {NODE}"
+    rf"|ERROR (creating {MATERIAL} )?{NODE}"
+    rf"|SKIP (relation |test )?{NODE}( due to ephemeral model error)?"
+    rf"|NO-OP {NODE})"
+)
+DBT_RESULT = (
+    r"\[(OK|PASS|ERROR|SKIP|ERROR SKIP|NO-OP|(FAIL|WARN|INSERT) \d+)"
+    r"( in [\d.]+s)?\]"
+)
+
+# Lines that print as they are. Each rule is the exact format of one log line,
+# with names, counts and dates only.
 SAFE = [
     # adp and the factory
     rf"\[factory\] {NAME} into {NAME}: "
     r"(incremental|full|backfill since \d{4}-\d{2}-\d{2})",
-    rf"\[factory\] {NAME} loaded [\d,]+ rows in [\d.]+s",
-    r"\[inbox [a-z0-9_]+(/[a-z0-9_]+)?\] [A-Za-z0-9 ,.:=()_-]+",
+    rf"\[factory\] {NAME} loaded {COUNT} rows in [\d.]+s",
+    # the inbox source: funnel.py and inbox/__init__.py
+    rf"{TAG} {COUNT} found, {COUNT} new \((cursor UID \d+|no cursor yet)\)",
+    rf"{TAG} {COUNT} found since \d{{4}}-\d{{2}}-\d{{2}} \(cursor not used\)",
+    rf"{TAG} stopped at max_messages=\d+, messages left: \d+\. "
+    r"(Run again to read them|A since run moves no cursor: use a later date "
+    r"or max_messages = 0)\.",
+    rf"{TAG} (new group|filter changed), reading from UID 1",
+    rf"{TAG} batch \d+/\d+: \d+ messages",
+    rf"{TAG} read {COUNT} messages",
+    rf"{TAG} UIDVALIDITY or folder changed, reloading",
     r"\[receipts\] parsed \d+ of \d+ \([\d.]+%\), \d+ failures"
     r"( \([a-z_]+=\d+(, [a-z_]+=\d+)*\))?",
     r"parser \w+ (raised|returned) \w+",
     rf"ok: {NAME} load_id=[\w.,]+ dataset=\w+",
     r"ok: \d+ run\(s\) of \w+ into \w+",
     r"error: source '\w+': profiles failed: \w+(, \w+)*",
-    r"\w+: missing [\w, ]+ in \[[\w.]+\] \(secrets\.toml\) or [A-Z0-9_]+\*",
+    r"\w+: missing \w+(, \w+)* in \[[\w.]+\] \(secrets\.toml\) or [A-Z0-9_]+\*",
     r"set [A-Z_]+ in your shell: see warehouse/README\.md",
     # ingestion.warehouse
     r"\w+: \d+ statement\(s\)",
     r"marts\.\w+: \d+ rows",
-    r"ok: the reader sees \d+ marts table\(s\) and no [`\w ]+",
+    r"ok: the reader sees \d+ marts table\(s\) and no `\w+`( or `\w+`)*",
     # dbt
     r"Running with dbt=[\w.-]+",
     r"Registered adapter: [\w=.-]+",
-    r"Found \d+ [a-z ]+(, \d+ [a-z ]+)*",
-    r"\d+ of \d+ (OK|PASS|WARN|ERROR|FAIL|SKIP|NO-OP)\b[\w .:\[\]-]*",
-    r"Finished running \d+ [\w ,.()]+",
-    r"Completed (successfully|with \d+ errors?(,( and)? \d+ [a-z ]+)*:)",
-    r"Done\. [A-Z=\d -]+",
+    rf"Found {NOUNS}",
+    rf"\d+ of \d+ {DBT_STEP}\s+(\.+\s+)?{DBT_RESULT}",
+    rf"Finished running {NOUNS} in \d+ hours \d+ minutes and [\d.]+ seconds "
+    r"\([\d.]+s\)\.",
+    r"Completed successfully",
+    r"Completed with \d+ errors?, \d+ partial success(es)?, and \d+ warnings?:",
+    r"Done\. PASS=\d+ WARN=\d+ ERROR=\d+ SKIP=\d+( NO-OP=\d+)? TOTAL=\d+",
     rf"(Failure|Warning|Runtime Error|Database Error|Compilation Error) in "
     rf"(test|model|unit_test|seed|snapshot) \w+ \({NAME}(/{NAME})*\)",
-    r"Got \d+ results?, configured to (fail|warn) if [!=<> \d]+",
-    # make
-    r"make(\[\d+\])?: \*\*\* \[[\w-]+\] Error \d+",
+    r"Got \d+ results?, configured to (fail|warn) if (!=|>|<|>=|<=|=) \d+",
+    # make: 3.81 (macOS) and 4.3 (ubuntu-latest) formats
+    r"make(\[\d+\])?: \*\*\* \[([\w.]+:\d+: )?[\w-]+\] Error \d+",
 ]
 # Error lines that print their prefix only. The rest can quote data.
 REDACT = [

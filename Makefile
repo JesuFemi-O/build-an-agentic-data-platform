@@ -75,8 +75,8 @@ dives-preview:
 	cd $(DIVE_PREVIEW) && env -u MOTHERDUCK_TOKEN \
 		VITE_MOTHERDUCK_TOKEN="$$MOTHERDUCK_READ_SCALING_TOKEN" npm run dev
 
-# Prod (ADR 0004, ADR 0011). Only a human runs these, in their own shell.
-# .github/workflows/refresh.yml runs them daily in CI, with environment secrets.
+# Prod (ADR 0004, ADR 0011). A human runs these in their own shell, or
+# .github/workflows/refresh.yml runs them daily in CI with environment secrets.
 # They read the tokens from the environment only and never load a file.
 # The write token is in ~/.config/adp/prod.env, the reader token in
 # ~/.config/adp/reader.env, both outside the repo:
