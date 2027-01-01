@@ -36,11 +36,12 @@ The file `.mcp.json` lists the MCP servers of this project. Two of them read dat
 
 ### `duckdb-dev`
 
-This server opens `data/analytics.duckdb` read-only. It then runs three statements when it connects:
+This server opens `data/analytics.duckdb` read-only. It then runs two statements on each query connection:
 
-- `ATTACH` adds `data/marts.duckdb` under the name `marts`, read-only.
+- `ATTACH IF NOT EXISTS` adds `data/marts.duckdb` under the name `marts`, read-only. A second connection does not fail on it.
 - `SET enable_external_access = false` stops SQL from reaching other files.
-- `SET lock_configuration = true` stops SQL from changing that setting back.
+
+SQL cannot turn that access back on. DuckDB refuses while the database is running. `.mcp.json` also sets `MCP_READ_WRITE` and `MCP_ALLOW_SWITCH_DATABASES` to `false`, so a value in your shell cannot turn them on.
 
 So the same name, `marts.main.<table>`, works in dev and prod. Run `make dbt-build` first, because it creates `data/marts.duckdb`. Without that file, queries fail.
 
@@ -56,16 +57,20 @@ Put the token in the reader file, outside the repo, and let only your user read 
 chmod 600 ~/.config/adp/reader.env
 ```
 
-The file holds one line, `MOTHERDUCK_READ_SCALING_TOKEN=...`. Do not paste the token into a chat. You also need to [attach the share once](04-prod-and-access.md#attach-the-share-once) as `svc_reader`, because a read scaling token cannot attach it. Then restart Claude Code and run `/mcp` to see whether the server connects.
+The file holds one line, `MOTHERDUCK_READ_SCALING_TOKEN=...`. Do not paste the token into a chat. You also need to [attach the share once](04-prod-and-access.md#attach-the-share-once) as `svc_reader`, because a read scaling token cannot attach it. Then restart Claude Code.
+
+`/mcp` can show the server as connected before it uses the token. To check the token, ask the agent to run `select 1` through `motherduck-reader`.
 
 The launcher refuses to start in these cases:
 
-- `MOTHERDUCK_TOKEN`, the write token, is set in the shell.
-- The token file has `prod` in its name, or links to such a file.
+- `MOTHERDUCK_TOKEN`, the write token, is set in the shell. The check ignores upper and lower case.
+- The token file has `prod` in its name, in any case, or links to such a file.
 - The token file sets `MOTHERDUCK_TOKEN`.
 - It finds no read scaling token.
 
-This is the last case, with the token file pointed at a path that does not exist (the folder in the path is shortened to `...`):
+The server that the launcher starts gets a clean environment. It keeps basic values, such as `HOME` and `PATH`, and the reader token. So an `MCP_*` setting in your shell does not reach it.
+
+This is the last case. The token file points at a path that does not exist. The folder is shortened to `...`.
 
 ```bash
 env -u MOTHERDUCK_READ_SCALING_TOKEN ADP_READER_ENV=.../missing.env sh scripts/mcp-reader.sh
@@ -86,7 +91,7 @@ uv run pytest tests/test_mcp_reader.py -q
 The last line of the output was:
 
 ```text
-10 passed in 5.17s
+17 passed in 2.63s
 ```
 
 ## 3. Ask a question
@@ -135,7 +140,7 @@ on:
   workflow_dispatch:
 ```
 
-`workflow_dispatch` adds a **Run workflow** button in the **Actions** tab. The job runs on `main` only. A new run waits for an earlier one to finish, and a run stops after 60 minutes.
+`workflow_dispatch` adds a **Run workflow** button in the **Actions** tab. The job runs on `main` only. Only one run works at a time. GitHub keeps one waiting run at most, and a newer one replaces it. A run stops after 60 minutes.
 
 The workflow runs the same `make` targets as your [first prod run](04-prod-and-access.md#8-the-first-prod-run). Each step gets only the secrets that it needs.
 
@@ -205,7 +210,7 @@ uv run pytest tests/test_public_log.py -q
 ```
 
 ```text
-52 passed in 0.79s
+80 passed in 0.08s
 ```
 
 ## 7. What is not yet confirmed
@@ -217,7 +222,7 @@ uv run pytest tests/test_public_log.py -q
 | dlt restores the cursors from MotherDuck | The second run loads only new emails |
 | Running the grants again succeeds | The first run against a database that has them |
 | The filtered log is useful and holds no data | Read the log of the first run |
-| `motherduck-reader` connects and reads `marts` | The first `/mcp` with a real reader token |
+| `motherduck-reader` connects and reads `marts` | The first `select 1` with a real reader token |
 | An agent answers the question in section 3 correctly | The first real answer, checked against your own query |
 
 PR #172 reports that a test client read `marts` from fake files, not from MotherDuck.
