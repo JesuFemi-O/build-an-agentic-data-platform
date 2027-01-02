@@ -150,8 +150,8 @@ def _databases(con: Any) -> dict[str, str | None]:
 def attach_share(con: Any) -> None:
     """Attach the share as `marts` if the reader has not attached it yet.
 
-    A read scaling token cannot attach. The first attach needs a read/write
-    token of the reader, once (see warehouse/README.md).
+    A read/write reader token attaches it here. A read scaling token cannot
+    attach, so it needs a read/write attach once (see warehouse/README.md).
     """
     url = share_url(con)
     attached = _databases(con)
@@ -257,7 +257,7 @@ def apply(
 
 @app.command()
 def check() -> None:
-    """Read the share as svc_reader (token in MOTHERDUCK_READ_SCALING_TOKEN)."""
+    """Read the share as svc_reader (its token is in MOTHERDUCK_READ_SCALING_TOKEN)."""
     # Never fall back to the write token: only the reader token may connect.
     os.environ.pop(WRITE_TOKEN, None)
     os.environ.pop(WRITE_TOKEN.lower(), None)

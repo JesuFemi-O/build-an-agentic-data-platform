@@ -49,7 +49,7 @@ Note that `duckdb-dev` can also read the other dev models in `analytics`. The ma
 
 ### `motherduck-reader`
 
-This server needs the **read scaling token**, the read-only token of `svc_reader`. A short script, `scripts/mcp-reader.sh`, starts the server and hands it that token. Such a script is a **launcher**.
+This server needs the token of `svc_reader`. The MotherDuck free plan has no read scaling, so it is a read/write token (#176). The variable keeps its old name, `MOTHERDUCK_READ_SCALING_TOKEN`. A short script, `scripts/mcp-reader.sh`, starts the server and hands it that token. Such a script is a **launcher**.
 
 Put the token in the reader file, outside the repo, and let only your user read it:
 
@@ -57,7 +57,7 @@ Put the token in the reader file, outside the repo, and let only your user read 
 chmod 600 ~/.config/adp/reader.env
 ```
 
-The file holds one line, `MOTHERDUCK_READ_SCALING_TOKEN=...`. Do not paste the token into a chat. You also need to [attach the share once](04-prod-and-access.md#attach-the-share-once) as `svc_reader`, because a read scaling token cannot attach it. Then restart Claude Code.
+The file holds one line, `MOTHERDUCK_READ_SCALING_TOKEN=...`. Do not paste the token into a chat. You also need to [attach the share once](04-prod-and-access.md#attach-the-share-once) as `svc_reader`, if `make prod-check` has not attached it yet. Then restart Claude Code.
 
 `/mcp` can show the server as connected before it uses the token. To check the token, ask the agent to run `select 1` through `motherduck-reader`.
 
@@ -66,7 +66,7 @@ The launcher refuses to start in these cases:
 - `MOTHERDUCK_TOKEN`, the write token, is set in the shell. The check ignores upper and lower case.
 - The token file has `prod` in its name, in any case, or links to such a file.
 - The token file sets `MOTHERDUCK_TOKEN`.
-- It finds no read scaling token.
+- It finds no reader token.
 
 The server that the launcher starts gets a clean environment. It keeps basic values, such as `HOME` and `PATH`, and the reader token. So an `MCP_*` setting in your shell does not reach it.
 
@@ -80,7 +80,7 @@ env -u MOTHERDUCK_READ_SCALING_TOKEN ADP_READER_ENV=.../missing.env sh scripts/m
 mcp-reader: set MOTHERDUCK_READ_SCALING_TOKEN, or put it in .../missing.env.
 ```
 
-The launcher does not print the token, and `.mcp.json` does not hold it. This is not a wall against all code. A script that an agent runs can still read a file that your user can read. That is why the token in this file can only read ([ADR 0033](decisions/access/0033-agents-cannot-reach-prod.md)).
+The launcher does not print the token, and `.mcp.json` does not hold it. This is not a wall against all code. A script that an agent runs can still read a file that your user can read. So the token in this file must reach only the marts. The launcher starts the server with `--read-write`, because the pinned 1.1.1 refuses a read/write token in read-only mode. Grants, not the token type, keep the agent to the marts. `svc_reader` gets only `marts_share`, and a share is read-only. It can write only to databases that it owns. A later `make prod-check` fails if one of them still holds data ([ADR 0033](decisions/access/0033-agents-cannot-reach-prod.md)).
 
 The tests run the launcher with fake tokens and a fake server:
 
@@ -91,7 +91,7 @@ uv run pytest tests/test_mcp_reader.py -q
 The last line of the output was:
 
 ```text
-17 passed in 2.63s
+18 passed in 2.35s
 ```
 
 ## 3. Ask a question
@@ -151,7 +151,7 @@ The workflow runs the same `make` targets as your [first prod run](04-prod-and-a
 | Load raw | `prod-ingest` | Read/write token, inbox logins |
 | Build the models | `prod-build` | Read/write token |
 | Apply the shares and grants | `prod-warehouse` | Read/write token, your username |
-| Check the reader | `prod-check` | Read scaling token only |
+| Check the reader | `prod-check` | Reader token only |
 
 ### How a new machine knows where it stopped
 

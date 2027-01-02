@@ -46,14 +46,14 @@ A **service account** is a user for a program, not a person. We use two, which i
 | `svc_pipeline` | dlt and dbt | Own and write `raw`, `analytics` and `marts` |
 | `svc_reader` | Dives (MotherDuck dashboards), agents, apps | Read `marts` |
 
-A **token** is a secret string that logs a program in. MotherDuck has two kinds that we use.
+A **token** is a secret string that logs a program in. MotherDuck has two kinds: read/write, and **read scaling** (read-only, on separate compute). The free plan has only read/write tokens. So both accounts use one, and the reader variable keeps its old name (#176).
 
 | Token | Variable | Account | Use |
 | --- | --- | --- | --- |
 | Read/write | `MOTHERDUCK_TOKEN` | `svc_pipeline` | Load and build |
-| Read scaling | `MOTHERDUCK_READ_SCALING_TOKEN` | `svc_reader` | Read only, on separate compute |
+| Read/write | `MOTHERDUCK_READ_SCALING_TOKEN` | `svc_reader` | Read `marts_share` only |
 
-A token reaches everything that its account can reach. The real boundary is therefore the account. A read-only token for `svc_pipeline` would still show `raw`.
+A token reaches everything that its account can reach. The real boundary is therefore the account. A read-only token for `svc_pipeline` would still show `raw`. The token of `svc_reader` can write, but `svc_reader` owns no data of ours and gets only the read-only marts share.
 
 ## 4. Shares
 
@@ -178,7 +178,7 @@ A program started from your shell inherits the shell's **environment variables**
 **First layer: the token is not there.**
 
 - Keep the write token outside the repo folder, for example in `~/.config/adp/prod.env`.
-- Keep the read scaling token in another file, `~/.config/adp/reader.env`.
+- Keep the reader token in another file, `~/.config/adp/reader.env`.
 - Never put it in `.env` or any other repo file. If it is in `.env`, `adp` skips it and logs a warning.
 - Export it only in a shell that does not start an agent.
 
@@ -188,14 +188,14 @@ A file outside the repo only stops an agent from reading it with the repo. A scr
 
 The rules also deny `make prod`, each `make prod-*` target and `ingestion.warehouse apply`, the command that writes shares and grants.
 
-The read scaling token may go to an agent's tools. It belongs to `svc_reader`, which gets the marts share and nothing else from us. `scripts/mcp-reader.sh` starts the `motherduck-reader` MCP server with the token from `reader.env`. The token is not in the agent's shell. The script refuses to start if `MOTHERDUCK_TOKEN` is set, or if its file is a prod file. Never load `prod.env` in a shell that starts an agent.
+The reader token may go to an agent's tools. It belongs to `svc_reader`, which gets the marts share and nothing else from us. `scripts/mcp-reader.sh` starts the `motherduck-reader` MCP server with the token from `reader.env`. The token is not in the agent's shell. The script refuses to start if `MOTHERDUCK_TOKEN` is set, or if its file is a prod file. Never load `prod.env` in a shell that starts an agent.
 
 ## 8. The first prod run
 
 Only a human runs these steps. They write to real MotherDuck databases.
 
 1. In MotherDuck, create the service accounts `svc_pipeline` and `svc_reader`.
-2. Create a read/write token for `svc_pipeline` and a read scaling token for `svc_reader`.
+2. Create a read/write token for `svc_pipeline` and a read/write token for `svc_reader`.
 3. Put `MOTHERDUCK_TOKEN=...` in `~/.config/adp/prod.env`. Put `MOTHERDUCK_READ_SCALING_TOKEN=...` in `~/.config/adp/reader.env`. Run `chmod 600` on both files, so only your user can read them.
 4. Keep the inbox passwords where you set them for dev.
 5. Open your own terminal, with no agent in it.
@@ -237,13 +237,13 @@ set -a; . ~/.config/adp/prod.env; . ~/.config/adp/reader.env; set +a; make prod
 | `prod-ingest` | Loads `inbox`, `receipts` and `fx_rates` into `raw` | read/write |
 | `prod-build` | Runs `dbt build --target prod` | read/write |
 | `prod-warehouse` | Creates the share and the grant | read/write |
-| `prod-check` | Reads the share as `svc_reader` | read scaling |
+| `prod-check` | Reads the share as `svc_reader` | reader (read/write) |
 
 dbt runs as `svc_pipeline`, which owns `raw`. The grants do not stop dbt from writing `raw`. Only the project's models decide where dbt writes.
 
 ### Attach the share once
 
-A read scaling token cannot attach a database. So on the first run, expect `prod-check` to stop with a message that it could not attach `marts_share`.
+A read scaling token cannot attach a database. The reader token on the free plan is read/write, so `prod-check` attaches `marts_share` itself. The steps below are for a read scaling token.
 
 Attach it once as `svc_reader`. Impersonate `svc_reader` in the MotherDuck UI, or create a short-lived read/write token for it. Then find the URL:
 
@@ -263,7 +263,7 @@ Keep the URL private. Delete the short-lived token if you made one. Then run the
 set -a; . ~/.config/adp/reader.env; set +a; make prod-check
 ```
 
-If it says that there is no grant, or the counts look old, wait a few minutes and run it again. Read scaling copies and share updates can be behind. **We will confirm on the first run** that the read scaling token sees the attached share.
+If it says that there is no grant, or the counts look old, wait a few minutes and run it again. Share updates can be behind.
 
 ## 9. The check
 
