@@ -1,7 +1,7 @@
 ---
 id: "0035"
 title: The reader uses a normal token on the free plan, and its grant keeps it to the marts
-status: proposed
+status: accepted
 date: 2027-01-01
 domain: access
 supersedes: ["0011", "0033"]  # only the reader token in 0011 and the reader token premise in 0033
